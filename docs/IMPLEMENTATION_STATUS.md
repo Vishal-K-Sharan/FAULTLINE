@@ -63,7 +63,7 @@ ode --test: 26 passed, 0 failed. Existing regenerated report changes were only r
 - Added separate acknowledgement records with their own virtual arrival time and status. Successful processing creates an acknowledgement; acknowledgement arrival marks the original logical message acknowledged and removes it from outstanding state.
 - Lost acknowledgements leave the logical message outstanding; timeout retries append a new attempt while preserving the logical message ID. Receiver message-ID deduplication prevents duplicate effects when configured.
 - Tests cover successful ack delivery and lost-ack retry. node --test: 29 passed; CLI booking demonstration executed.
-- Still incomplete: ack delivery does not yet use configured network links/latency/loss RNG (only explicit ackLoss and ackLatency); retry deadline/backoff semantics need broader edge tests; crash queue policies/recovery and CLI reliability demos remain outstanding.
+- At that historical checkpoint, ACK delivery did not yet use configured network links; later reliable-network integration superseded the explicit `ackLatency` field with reverse-link latency.
 
 ## Reliable network integration increment
 - Reliable DATA and ACK attempts now consult the directed link, latency range and seeded PRNG; link loss/unavailability is retained in each attempt outcome. Acknowledgements use separate attempt records and virtual arrival deadlines.
@@ -153,3 +153,12 @@ ode --test: 41 passed. Both CLI demonstrations executed; generated reports prese
 - Added workbench route integration coverage, including actual defective violation and minimized replay, corrected replay and invariant pass, failure/replica retrieval, static route isolation and malformed-request rejection. UI target/wiring test covers every fixed control. Latest `node --test`: 45 passed.
 - `node apps/cli/src/main.js` and `node apps/cli/src/reliability.js` both executed successfully. The booking CLI regenerated random-ID report fixtures; those generated changes are not part of this UI milestone.
 - Browser automation could not connect to `127.0.0.1:4173` from the agent browser (connection refused then timeout); a PowerShell host loopback probe also timed out. The same HTTP server routes pass in-process `fetch` integration tests. Browser visual/control acceptance is therefore not claimed. Startup remains `node apps/web/server.js`; partition injection and cancellation are unavailable and are identified as such.
+
+## Reliability ACK/time correctness repair (feature branch)
+- ACK network attempts remain visible in the shared `state.messages` and reliable attempt records, but reliable action enumeration now offers only `reliable-ack-arrive` for ACKs. Direct `reliable-arrive` and `reliable-process` calls reject ACK-kind attempts, preventing ACK payloads from being applied as application data.
+- A completed ACK records terminal `status`, `outcome`, and `lifecycle` as `ACKNOWLEDGED`; it is no longer scheduler-eligible. Existing late/duplicate ACK idempotency and retry cancellation remain.
+- `reliableStep` independently checks DATA arrival time, ACK arrival time, message timeout deadline and retry-send time. Equality at each deadline is permitted; earlier execution throws. `replay` inherits these guards by applying `step` per event.
+- Removed `ackLatency` from the reliable-message options/state. ACK latency comes solely from the directed reverse network link configuration and seeded network behavior.
+- Added regressions for ACK-only transition enumeration, sender-value immutability, terminal ACK state, explorer absence of false ACK-induced application effects, direct premature event rejection, exact deadline boundaries, replay validation, reverse-link ACK latency, and successful retry duplicate suppression.
+- Latest verification: `node --check` on reliability.js, engine.js, network.js, and tests/engine.test.js; `node --test`: 48 passed. `node apps/cli/src/main.js` and `node apps/cli/src/reliability.js` both executed successfully. Their generated booking report fixture changes were restored.
+- This repair is on `fix/reliability-ack-lifecycle`; commit and push to origin as a feature branch after complete diff review. No frontend files were changed.
