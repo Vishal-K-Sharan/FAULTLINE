@@ -20,3 +20,9 @@ Next concrete work: implement reliable-network crash recovery policies as explic
 - node --test: 34 passed. Both CLIs executed. Generated booking output preserved externally and tracked report fixtures restored.
 - Current pre-existing packages/engine/src/network.js modification is only an extra trailing blank line and remains untouched/uncommitted.
 - Next task: unify reliable attempts and legacy messages under one lifecycle/message queue, then implement reliability-specific failure exploration + minimization/replay and full CLI scenarios. Do not claim subsystem complete until that is done.
+
+## Latest checkpoint after 8cdd274
+- Removed the network.js whitespace-only diff safely; no logic changes were present.
+- Added explicit durable snapshot event, crash/restart restoration, and test proving unsnapshotted writes are lost.
+- Reliability CLI executes successful ACK and durable recovery in addition to retry exhaustion/lost ACK. node --test: 35 pass; booking CLI executed and generated report files restored after preserving external copies.
+- Next: unify reliable and legacy messages, then reliability counterexample integration and exhaustive CLI scenario coverage. Master roadmap remains beyond this point.

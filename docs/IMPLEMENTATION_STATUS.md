@@ -98,3 +98,10 @@ ode --test: 31 passed. Booking CLI executed; random generated reports preserved 
 - Crash clears volatile queued reliable attempts by recording LOST_VOLATILE_QUEUE; restart does not reprocess them. Durable queue recovery remains covered by existing test.
 - Current complete suite: 34 passing Node tests. Reliability and booking CLIs both executed.
 - Remaining subsystem gaps: reliability remains a parallel message model rather than a unified legacy queue; CLI does not yet run all requested success/retry/crash cases; crash/recovery synchronization and minimization for reliability failures remain incomplete.
+
+## Durable snapshot recovery and CLI paths
+- Replica snapshots now restore alue from the last explicit durable snapshot on restart; unsnapshotted writes are discarded after crash.
+- Reliability CLI now executes actual successful ACK, lost-ACK retry/retry exhaustion, and durable queued recovery paths from engine state.
+- 
+ode --test: 35 passed. Booking CLI ran and generated report snapshots were preserved externally then restored (random IDs/fingerprints only).
+- Remaining: unified reliable/legacy lifecycle, full reliability counterexample pipeline, broad crash/retry schedule exploration and full roadmap remain incomplete.
