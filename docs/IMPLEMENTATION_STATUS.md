@@ -1,18 +1,22 @@
 # Implementation status
 
-## Implemented and tested (native Node.js ESM)
-- Independent replica records with local value, clocks, histories and queue indexes.
-- Validated deterministic event transitions: writes, delivery, drop, duplicate, partitions, heal, crash, restart and virtual clock.
-- Canonical state serialization and SHA-256 hashing.
-- Deterministic schedule replay.
-- BFS and DFS with state deduplication, depth and state budgets, paths and counters.
-- Three replica booking demonstration explores concurrent disconnected acceptance and checks at most one confirmed booking.
-- Nine built-in Node test cases cover the above engine behaviors.
+## Implemented and verified
+- Native Node.js ESM engine: validated deterministic events, isolated replica records, virtual clock, queued messages, delivery/drop/duplication, partitions/heal, crash/restart.
+- Canonical state serialization and SHA-256 fingerprints; BFS/DFS exploration with deduplication, bounded depth/state counts, and paths.
+- Counterexample delta debugging, candidate replay budgets, target property preservation, JSON load/export and Markdown reports. Minimization reports do not claim global minimality.
+- Booking states LOCAL_ACCEPTED, PENDING, CONFIRMED and REJECTED. Defective offline path demonstrates two local confirmations for the same equipment/time slot. Corrected server-authoritative policy leaves offline requests pending, then confirms the first processed eligible request and rejects conflicting requests.
+- CLI runs exploration, displays original/minimized traces, replays the reduced failure, writes reports, and runs corrected policy.
+- 18 built-in Node tests pass, including booking and end-to-end report round trip.
 
-## Verified runtime / constraints
-- Uses Node.js native modules and `node --test`; no dependencies needed.
-- Registry installation remains unavailable (`ENOTFOUND`). TypeScript/React/Vite migration is pending registry access.
-- No Partial Order Reduction, minimizer, persistence or frontend is implemented.
+## Trade-off
+Server authority preserves exclusive booking consistency but sacrifices confirmation availability while disconnected. Provisional local acceptance is not a reservation guarantee.
 
-## Next
-- Improve network delivery eligibility/latency scheduling, booking operation semantics and failure reports; then implement counterexample minimization and CLI replay/export.
+## Incomplete / limitations
+- Engine message delivery remains an explicit event; `at` timestamps are recorded but not enforced by scheduler eligibility.
+- Coordinator ordering is deterministic input order; no consensus/failover protocol is modeled.
+- No Partial Order Reduction, generic invariant DSL, persistent run database, adapters, TypeScript/React/Vite UI, or cancellation/time budget.
+- Registry DNS failure prevented dependency installation; current scripts use native Node.js only.
+
+## Verification
+- `node --test`: 18 passed, 0 failed.
+- `node apps/cli/src/main.js`: executed; reports generated under reports/.

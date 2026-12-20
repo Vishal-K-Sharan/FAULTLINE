@@ -1,7 +1,11 @@
-import {createState,step,explore,replay} from '../../../packages/engine/src/engine.js';
-const initial=createState(['north','south','witness']);
-const actions=s=>s.history.length===0?[{type:'partition',a:'north',b:'south'}]:s.history.length===1?[{type:'write',replica:'north',value:'booking-101'}]:s.history.length===2?[{type:'write',replica:'south',value:'booking-202'}]:s.messages.map((_,index)=>({type:'deliver',index}));
-const invariant=s=>new Set(Object.values(s.replicas).map(r=>r.value).filter(v=>v!==null)).size<=1;
-const result=explore({initial,actions,property:invariant,maxDepth:5,maxStates:1000});
-console.log('FAULTLINE booking concurrency demonstration');console.log(`Explored ${result.statesExplored} states; ${result.failures.length} invariant violations; ${result.termination}.`);
-if(result.failures[0]){const failure=result.failures[0];console.log('Invariant: confirmed_bookings(equipment, timeslot) <= 1');console.log('Counterexample:',JSON.stringify(failure.path));console.log('Replay hash:',(await import('node:crypto')).createHash('sha256').update(JSON.stringify(replay(initial,failure.path))).digest('hex'));}
+import {writeFile} from 'node:fs/promises';
+import {exploreBuggyBooking,correctedBooking,bookingInvariant} from '../../../packages/examples/src/booking.js';
+import {investigateFailure,exportJson,failureMarkdown} from '../../../packages/engine/src/investigation.js';
+import {replay,hashState} from '../../../packages/engine/src/engine.js';
+const {initial,result,property}=exploreBuggyBooking();const found=result.failures[0];
+console.log('FAULTLINE — booking failure investigation');console.log(`Exploration: ${result.statesExplored} states; ${result.statesDeduplicated} deduplicated; ${result.termination}.`);
+if(!found)throw new Error('expected explored buggy booking violation was not found');
+const failure=investigateFailure({initial,schedule:found.path,invariantId:'booking-exclusive-equipment-timeslot',description:'confirmed_bookings(equipment, timeslot) <= 1',property});
+console.log('Original failing execution:',JSON.stringify(failure.schedule));console.log('Minimized reproduction:',JSON.stringify(failure.minimizedSchedule));const replayed=replay(initial,failure.minimizedSchedule);if(property(replayed))throw new Error('minimized replay did not reproduce failure');console.log(`Minimized replay verified: ${hashState(replayed)}`);
+await writeFile('reports/booking-failure.json',exportJson(failure));await writeFile('reports/booking-failure.md',failureMarkdown(failure));console.log('Reports written to reports/booking-failure.json and reports/booking-failure.md');
+const fixed=correctedBooking();if(!bookingInvariant(fixed))throw new Error('corrected coordinator violated booking invariant');console.log('Corrected coordinator:',JSON.stringify(Object.values(fixed.bookings).map(({requestId,status})=>({requestId,status}))));console.log('Policy: offline requests remain PENDING; after reconnection coordinator confirms the first eligible request and rejects conflicts. Availability is reduced during disconnection to preserve exclusive-resource consistency.');
