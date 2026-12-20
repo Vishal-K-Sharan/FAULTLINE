@@ -1,12 +1,18 @@
 # Implementation status
 
-## Completed
-- Phase 0: empty workspace verified; Git initialized; Node v24.11.1 present. npm/Corepack/yarn are unavailable on PATH; bundled pnpm 11.25.0 is available.
-- Initial deterministic replica state, event stepping, state hashing, bounded BFS/DFS exploration and Node test coverage.
+## Implemented and tested (native Node.js ESM)
+- Independent replica records with local value, clocks, histories and queue indexes.
+- Validated deterministic event transitions: writes, delivery, drop, duplicate, partitions, heal, crash, restart and virtual clock.
+- Canonical state serialization and SHA-256 hashing.
+- Deterministic schedule replay.
+- BFS and DFS with state deduplication, depth and state budgets, paths and counters.
+- Three replica booking demonstration explores concurrent disconnected acceptance and checks at most one confirmed booking.
+- Nine built-in Node test cases cover the above engine behaviors.
 
-## Immediate next actions
-- Extend scheduled message delivery, partitions, loss, duplication and reordering; build booking invariant demo and counterexample replay/minimization.
-- Add TypeScript tooling and a workbench after engine behavior is stable.
+## Verified runtime / constraints
+- Uses Node.js native modules and `node --test`; no dependencies needed.
+- Registry installation remains unavailable (`ENOTFOUND`). TypeScript/React/Vite migration is pending registry access.
+- No Partial Order Reduction, minimizer, persistence or frontend is implemented.
 
-## Constraints
-- Current environment exposes pnpm but no npm executable. No system-level package manager changes have been made.
+## Next
+- Improve network delivery eligibility/latency scheduling, booking operation semantics and failure reports; then implement counterexample minimization and CLI replay/export.
