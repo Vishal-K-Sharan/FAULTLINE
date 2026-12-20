@@ -70,3 +70,13 @@ ode --test: 26 passed, 0 failed. Existing regenerated report changes were only r
 - Receiver processing is blocked while replica is offline; configured drop/volatile/durable policy is applied on arrival in the reliable layer.
 - Tests verify successful acknowledgement, lost acknowledgement retry, stable logical ID and actual configured link loss. Full suite: 30 passing. Booking CLI executed; generated random-ID report copies preserved outside repository and tracked snapshots restored.
 - Remaining: retry attempt action currently needs stricter prevention of retransmitting LOST attempts and ack duplication, durable/volatile recovery is not fully wired to replica restart, and several requested CLI demos remain unimplemented.
+
+## Retry and crash-queue increment
+- Retry backoff now schedules a distinct virtual retry-send transition; late acknowledgements clear outstanding state and make retry transitions invalid/cancelled.
+- Reliable attempts use directed link configuration and seeded loss/latency draws. Acknowledgements are separate network attempts, not instantaneous updates.
+- Added drop/volatile/durable unavailable-destination handling; durable queued message becomes processable after restart, volatile queues are cleared on crash.
+- Added reliability CLI (pnpm demo:reliability or 
+ode apps/cli/src/reliability.js). Verified output shows processed operation, lost ack, scheduled retry and new attempt ID.
+- 
+ode --test: 31 passed. Booking CLI executed; random generated reports preserved outside repository and source-controlled snapshots restored.
+- Remaining: duplicate-ack and late-ack race coverage, retry cancellation under exact boundary order, lifecycle state validation and crash/recovery integration with standard message layer need further work.
