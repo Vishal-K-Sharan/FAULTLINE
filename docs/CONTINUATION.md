@@ -1,5 +1,11 @@
 # Continuation
 
+## Reliability follow-up checkpoint (post-03316f1)
+- Fixed recovery action generation so known metadata conflicts expose only explicit non-rejecting policy choices; regression runs the actual explorer with generated sync actions and verifies it completes.
+- Durable DATA inbox IDs are removed from active and durable state after processing. Added crash/restart check proving no stale inbox is restored.
+- DATA packet outcome/lifecycle are synchronized for arrival, queue, reject, restore, and process transitions.
+- Verification: `node --check` passed for the changed engine and test files. `node --test`: 54 passed, 0 failed. Both CLI demonstrations executed successfully; report fixtures were restored. Next: final diff check, commit and push to this feature branch.
+
 ## Per-replica reliability architecture — committed checkpoint
 - Starting checkpoint is merge commit `ac3affca0d864bb2e1972ee8274634c52118b0e7` on `feat/per-replica-reliability-state`; repository was clean before implementation.
 - Replaced shared reliable registry with replica-owned sender outbound state and receiver inbox/dedup/processing/ACK state. Reliable DATA/ACK are packets in the network queue. Receiver processing reads only DATA packet fields and receiver-local state; ACK receipt changes only its sender's local outbound record.

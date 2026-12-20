@@ -15,6 +15,7 @@ const ackPacket = s => s.messages.find(m => m.protocol === 'reliable' && m.kind 
 test('DATA and ACK use packets while sender and receiver metadata remain replica-local', () => {
   let s = sentAndArrived(createState(['sender', 'receiver']), { id: 'one', from: 'sender', to: 'receiver', payload: 2 });
   const data = dataPackets(s)[0];
+  assert.equal(data.outcome, 'ARRIVED'); assert.equal(data.lifecycle, data.outcome);
   assert.equal(s.replicas.sender.protocol.inbox.length, 0);
   assert.deepEqual(s.replicas.receiver.protocol.inbox, [data.attemptId]);
   s = process(s, data);
@@ -158,10 +159,23 @@ test('durable queued DATA is restored explicitly; volatile queue is lost on cras
   let s = sendReliable(createState(['a', 'b']), { id: 'durable-queue', from: 'a', to: 'b', payload: 1, unavailablePolicy: 'durable' });
   s = step(s, { type: 'crash', replica: 'b' }); const d = dataPackets(s)[0]; s = arrive(s, d);
   const queued = s.messages.find(m => m.attemptId === d.attemptId); assert.equal(queued.outcome, 'QUEUED_DURABLE');
-  s = step(s, { type: 'restart', replica: 'b' }); s = step(s, reliableActions(s).find(a => a.type === 'reliable-restore-inbox')); s = process(s, d); assert.equal(s.replicas.b.value, 1);
+  assert.equal(queued.lifecycle, queued.outcome);
+  s = step(s, { type: 'restart', replica: 'b' }); s = step(s, reliableActions(s).find(a => a.type === 'reliable-restore-inbox'));
+  const restored = s.messages.find(m => m.attemptId === d.attemptId); assert.equal(restored.outcome, 'ARRIVED'); assert.equal(restored.lifecycle, restored.outcome);
+  s = process(s, d); assert.equal(s.replicas.b.value, 1);
+  const processed = s.messages.find(m => m.attemptId === d.attemptId);
+  assert.equal(processed.outcome, 'PROCESSED'); assert.equal(processed.lifecycle, processed.outcome);
+  assert.deepEqual(s.replicas.b.protocol.inbox, []); assert.deepEqual(s.replicas.b.protocol.durable.inbox, []);
+  s = step(s, { type: 'crash', replica: 'b' }); s = step(s, { type: 'restart', replica: 'b' });
+  assert.deepEqual(s.replicas.b.protocol.inbox, []); assert.deepEqual(s.replicas.b.protocol.durable.inbox, []);
+  assert.equal(reliableActions(s).some(a => a.type === 'reliable-restore-inbox' || (a.type === 'reliable-process' && a.attemptId === d.attemptId)), false);
   let v = sendReliable(createState(['a', 'b']), { id: 'volatile-queue', from: 'a', to: 'b', payload: 1, unavailablePolicy: 'volatile' });
   v = step(v, { type: 'crash', replica: 'b' }); v = arrive(v, dataPackets(v)[0]); v = step(v, { type: 'crash', replica: 'b' });
   assert.equal(dataPackets(v)[0].outcome, 'LOST_VOLATILE_QUEUE');
+  assert.equal(dataPackets(v)[0].lifecycle, dataPackets(v)[0].outcome);
+  let rejected = sendReliable(createState(['a', 'b']), { id: 'reject-queue', from: 'a', to: 'b', payload: 1, unavailablePolicy: 'drop' });
+  rejected = step(rejected, { type: 'crash', replica: 'b' }); rejected = arrive(rejected, dataPackets(rejected)[0]);
+  assert.equal(dataPackets(rejected)[0].outcome, 'REJECTED'); assert.equal(dataPackets(rejected)[0].lifecycle, 'REJECTED');
 });
 
 test('two restarted replicas reject conflicting dedup records unless a policy is explicit', () => {
@@ -173,6 +187,19 @@ test('two restarted replicas reject conflicting dedup records unless a policy is
   const event = { type: 'reliable-recovery-sync', replica: 'a', peer: 'b', policy: 'reject-conflicts' };
   assert.throws(() => step(s, event), /conflicting processed-message metadata/);
   s = step(s, { ...event, policy: 'prefer-peer' }); assert.equal(s.replicas.a.protocol.processed.record.logicalKey, 'right');
+});
+
+test('explorer-generated recovery actions resolve known conflicts without throwing', () => {
+  const initial = sendReliable(createState(['a', 'b']), { id: 'sync-explore', from: 'a', to: 'b', payload: 1 });
+  initial.replicas.a.lifecycle = 'RUNNING_AFTER_RECOVERY';
+  initial.replicas.b.lifecycle = 'RUNNING_AFTER_RECOVERY';
+  initial.replicas.a.protocol.processed.shared = { logicalKey: 'left', at: 1 };
+  initial.replicas.b.protocol.processed.shared = { logicalKey: 'right', at: 2 };
+  const generated = reliableActions(initial).filter(action => action.type === 'reliable-recovery-sync');
+  assert.ok(generated.length > 0);
+  assert.ok(generated.every(action => action.policy !== 'reject-conflicts'));
+  const result = explore({ initial, actions: () => [], maxDepth: 1, maxStates: 100 });
+  assert.ok(result.transitions >= generated.length);
 });
 
 test('partitions leave sender retry clocks active and multiple senders own colliding logical IDs independently', () => {

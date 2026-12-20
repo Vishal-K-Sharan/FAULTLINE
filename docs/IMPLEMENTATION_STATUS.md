@@ -1,5 +1,12 @@
 # Implementation status
 
+## Reliability follow-up correctness fixes
+- Recovery action enumeration inspects receiver dedup metadata and emits `reject-conflicts` only when no conflict exists; conflicting peers produce explicit `prefer-peer` and `prefer-target` alternatives. Explorer-generated recovery schedules therefore do not throw on the default rejecting policy.
+- Processing a durable inbox packet removes its ID from active and durable inbox lists. A crash/restart after processing does not restore stale queue entries.
+- DATA packet `lifecycle` is updated alongside `outcome` during arrival, unavailable durable/volatile queueing, rejection, durable restoration and processing.
+- Regression tests exercise conflict handling through `explore()` actions, inbox cleanup across a subsequent crash/restart, and lifecycle/outcome agreement.
+- Verification: `node --test` 54 passed; both CLIs and syntax checks passed.
+
 ## Per-replica reliability architecture (current feature branch)
 - Removed the global `state.reliable.messages/attempts/acks/processed/outstanding` registry. Reliable packets are in the existing network packet collection `state.messages`; protocol state is owned by each `state.replicas[id].protocol`.
 - Sender ownership: `protocol.outbound` stores logical records, retry count/backoff, deadlines, acknowledgement state, attempt IDs, and the sender's durable outbound copy. Timeout and retry transitions resolve the record only from the named sender replica.

@@ -4,6 +4,7 @@
  * all replicas, but protocol transitions resolve records from the local owner.
  */
 const clone = value => structuredClone(value);
+const setPacketOutcome = (packet, outcome) => { packet.outcome = outcome; packet.lifecycle = outcome; };
 const proto = replica => replica.protocol ??= {
   outbound: {}, inbox: [], processed: {}, processingHistory: [], pendingAcks: [],
   durable: { outbound: {}, inbox: [], processed: {}, processingHistory: [], pendingAcks: [] }
@@ -96,8 +97,12 @@ export function reliableActions(state) {
   for (const replica of Object.values(state.replicas)) {
     actions.push(replica.online ? { type: 'crash', replica: replica.id } : { type: 'restart', replica: replica.id });
     if (replica.online && replica.lifecycle === 'RUNNING_AFTER_RECOVERY') {
-      for (const peer of Object.values(state.replicas)) if (peer.id !== replica.id && peer.online)
-        actions.push({ type: 'reliable-recovery-sync', replica: replica.id, peer: peer.id, policy: 'reject-conflicts' });
+      for (const peer of Object.values(state.replicas)) if (peer.id !== replica.id && peer.online) {
+        const current = proto(replica).processed, remote = proto(peer).processed;
+        const conflicts = Object.keys(current).some(key => remote[key] && JSON.stringify(current[key]) !== JSON.stringify(remote[key]));
+        const policies = conflicts ? ['prefer-peer', 'prefer-target'] : ['reject-conflicts'];
+        for (const policy of policies) actions.push({ type: 'reliable-recovery-sync', replica: replica.id, peer: peer.id, policy });
+      }
     }
     const p = proto(replica);
     for (const packet of state.messages) {
@@ -148,11 +153,11 @@ export function reliableStep(state, event) {
     if (!receiver.online) {
       const outcome = packet.unavailablePolicy;
       if (outcome === 'durable' || outcome === 'volatile') {
-        p.inbox.push(packet.attemptId); packet.outcome = outcome === 'durable' ? 'QUEUED_DURABLE' : 'QUEUED_VOLATILE';
+        p.inbox.push(packet.attemptId); setPacketOutcome(packet, outcome === 'durable' ? 'QUEUED_DURABLE' : 'QUEUED_VOLATILE');
         if (outcome === 'durable') persist(receiver, 'array', 'inbox', { id: packet.attemptId }, true);
-      } else packet.outcome = 'REJECTED';
+      } else setPacketOutcome(packet, 'REJECTED');
     } else {
-      packet.outcome = 'ARRIVED'; p.inbox.push(packet.attemptId);
+      setPacketOutcome(packet, 'ARRIVED'); p.inbox.push(packet.attemptId);
     }
   } else if (event.type === 'reliable-process') {
     if (!packet || packet.kind !== 'DATA' || packet.outcome !== 'ARRIVED') throw Error('invalid data processing');
@@ -169,7 +174,8 @@ export function reliableStep(state, event) {
       if (packet.dedupPersistence !== 'volatile') p.durable.processed[dedupKey] = clone(p.processed[dedupKey]);
     } else p.processingHistory.push({ logicalKey: packet.logicalKey, attemptId: packet.attemptId, duplicate: true, at: s.clock });
     p.inbox = p.inbox.filter(id => id !== packet.attemptId);
-    packet.outcome = 'PROCESSED'; packet.lifecycle = 'PROCESSED'; packet.duplicate = duplicate;
+    p.durable.inbox = p.durable.inbox.filter(item => item.id !== packet.attemptId);
+    setPacketOutcome(packet, 'PROCESSED'); packet.duplicate = duplicate;
     if (packet.dedupPersistence !== 'volatile') p.durable.processingHistory = clone(p.processingHistory);
     const ack = transmit(s, { from: packet.from, to: packet.to, id: packet.messageId, key: packet.logicalKey, attemptIds: [] }, 'ACK', packet.attemptId);
     ack.relatedAttemptId = packet.attemptId;
@@ -200,7 +206,7 @@ export function reliableStep(state, event) {
     }
   } else if (event.type === 'reliable-restore-inbox') {
     if (!packet || packet.kind !== 'DATA' || packet.outcome !== 'QUEUED_DURABLE' || !s.replicas[packet.to].online) throw Error('invalid durable inbox restoration');
-    packet.outcome = 'ARRIVED'; packet.lifecycle = 'ARRIVED';
+    setPacketOutcome(packet, 'ARRIVED');
   } else if (event.type === 'reliable-timeout') {
     const record = localOutbound(s, event.logicalKey, event.replica);
     if (!record || record.from !== event.replica || !s.replicas[record.from].online || record.acknowledged || record.status === 'RETRY_SCHEDULED') throw Error('invalid timeout');
