@@ -121,3 +121,10 @@ ode --test: 35 passed. Booking CLI ran and generated report snapshots were prese
 - Fixed ACK physical attempt identity being overwritten by its related data attempt, and fixed forced ACK loss status so lost acknowledgements cannot arrive.
 - Regression test checks shared queue representation and unique attempt identity. node --test: 39 passed. Reliability and booking CLIs executed; generated report copies preserved outside repo and fixtures restored.
 - Still incomplete: reliability remains a sidecar registry; crash/recovery synchronization, full demo matrix, full engine unification and remaining product roadmap need work.
+
+## Recovery synchronization increment
+- Recovered replicas can now enumerate reliable-recovery-sync transitions against online peers; synchronization copies the peer's durable snapshot and records a recovery event in replica history.
+- Shared reliable attempt records remain in common message queue, and reliability failures can be discovered/minimized/replayed in tests.
+- 
+ode --test: 40 passed; reliability and booking CLI demonstrations executed. Generated booking reports preserved externally and tracked snapshots restored.
+- Still incomplete: sync is a simplified single-peer snapshot copy, does not merge pending/outstanding/dedupe metadata, CLI demonstrations do not yet cover full scenario matrix, and adapters/TypeScript/workbench/benchmarks/release tasks remain.

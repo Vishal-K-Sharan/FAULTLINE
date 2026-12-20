@@ -42,3 +42,9 @@ Next concrete work: implement reliable-network crash recovery policies as explic
 - ACK loss status fixed; regression coverage verifies lost ack and unique shared attempt IDs.
 - Tests 39 pass. Reliability and booking CLIs executed. Runtime report outputs preserved externally, tracked report fixtures restored.
 - Next: finish full message registry unification (remove sidecar duplication), formal recovery sync and reliability demo matrix; then advance remaining master roadmap.
+
+## Recovery sync progress
+- Added eliable-recovery-sync transition generated for recovered replicas and online peers. It copies durable application snapshot and records event; test validates transition and state.
+- Verified 
+ode --test: 40 passed. Ran reliability and booking CLIs. Runtime reports copied externally and tracked snapshots restored.
+- Next: sync pending queues/outstanding ACK/dedupe records safely; implement scenario-driven reliability CLI (crash before/after arrival, late ack, duplicate ack); wire failure export for reliability. Continue full mission after.
