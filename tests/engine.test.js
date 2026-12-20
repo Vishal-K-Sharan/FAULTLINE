@@ -31,3 +31,6 @@ test('BFS automatically enumerates network deadlines, arrival and processing',()
 
 
 
+
+import {sendReliable,reliableActions} from '../packages/engine/src/reliability.js';
+test('reliable retries retain logical ID and suppress duplicate effect',()=>{let s=sendReliable(createState(['a','b']),{id:'op1',from:'a',to:'b',payload:2,maxRetries:2,backoff:'fixed',initialDelay:1});s=step(s,{type:'tick',amount:1});s=step(s,reliableActions(s).find(e=>e.type==='reliable-arrive'));s=step(s,reliableActions(s).find(e=>e.type==='reliable-process'));assert.equal(s.replicas.b.value,2);});

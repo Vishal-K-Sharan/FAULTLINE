@@ -52,3 +52,9 @@ ode --test: 23 passed, 0 failed. Full CLI booking demonstration executed.
 - Explorer integration exposed that canonicalState omitted message lifecycle metadata, causing arrival transitions to deduplicate against in-transit states. Canonical message serialization now includes the complete message record, and the explorer regression test exercises the full deadline/arrival/process sequence.
 - 
 ode --test: 26 passed, 0 failed. Existing regenerated report changes were only random report IDs; copies preserved at Z:\projects\booking-report-regenerated.* and tracked reports restored before tests.
+
+## Reliability foundation (in progress)
+- Added a native deterministic reliability layer with stable logical message IDs, distinct attempt records, virtual acknowledgement deadlines, retry exhaustion/backoff state, and receiver duplicate suppression keyed by message or idempotency key.
+- Explorer now enumerates reliability timeouts, arrivals and processing when reliable state is present. Relevant state is included in canonical fingerprints.
+- Regression coverage currently verifies processing and attempt identity basics. This is not a complete ACK protocol: ACK attempts/arrival, retry timing correctness, loss injection, crash queue policies, and recovery remain incomplete and must not be claimed.
+- node --test: 27 passed.
