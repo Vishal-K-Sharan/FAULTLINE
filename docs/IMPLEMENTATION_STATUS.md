@@ -47,3 +47,8 @@ ode --test: 23 passed, 0 failed. Full CLI booking demonstration executed.
 - Bounded integration test confirms explored counterexample path includes both arrival and processing after virtual time advancement.
 - Latest run: node --test 26 tests passed; booking CLI executed.
 - Acknowledgements, retry protocol, per-message attempt history, crashed-destination queue policies and recovery synchronization are still not implemented.
+
+## State fingerprint correction
+- Explorer integration exposed that canonicalState omitted message lifecycle metadata, causing arrival transitions to deduplicate against in-transit states. Canonical message serialization now includes the complete message record, and the explorer regression test exercises the full deadline/arrival/process sequence.
+- 
+ode --test: 26 passed, 0 failed. Existing regenerated report changes were only random report IDs; copies preserved at Z:\projects\booking-report-regenerated.* and tracked reports restored before tests.
