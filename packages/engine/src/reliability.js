@@ -1,30 +1,235 @@
-/** Deterministic logical-message reliability protocol driven only by virtual time. */
-export function sendReliable(state,{id,from,to,payload,idempotencyKey=id,ackTimeout=3,maxRetries=0,backoff='fixed',initialDelay=1,maxDelay=16,dedup='message',ackLoss=false,unavailablePolicy='drop'}){
- if(state.reliable?.messages?.[id])throw Error('duplicate logical message id');
- const s=structuredClone(state);s.reliable??={messages:{},attempts:[],acks:[],processed:{},outstanding:{}};
- const m={id,from,to,payload,idempotencyKey,createdAt:s.clock,status:'CREATED',ackTimeout,maxRetries,backoff,initialDelay,maxDelay,retries:0,acknowledged:false,dedup,ackLoss,unavailablePolicy};s.reliable.messages[id]=m;s.reliable.outstanding[id]=true;transmit(s,m);return s;
+/**
+ * Replica-local reliable messaging. Network packets live in state.messages;
+ * protocol knowledge lives only on its owning replica. The explorer can inspect
+ * all replicas, but protocol transitions resolve records from the local owner.
+ */
+const clone = value => structuredClone(value);
+const proto = replica => replica.protocol ??= {
+  outbound: {}, inbox: [], processed: {}, processingHistory: [], pendingAcks: [],
+  durable: { outbound: {}, inbox: [], processed: {}, processingHistory: [], pendingAcks: [] }
+};
+const ownerKey = (from, id) => JSON.stringify([from, id]);
+const localOutbound = (state, key, owner) => state.replicas[owner]?.protocol?.outbound?.[key];
+const persist = (replica, section, key, value, durable) => {
+  const p = proto(replica);
+  if (durable) {
+    if (section === 'array') {
+      const list = p.durable[key];
+      if (!list.some(item => item.id === value.id)) list.push(clone(value));
+      else p.durable[key] = list.map(item => item.id === value.id ? clone(value) : item);
+    } else p.durable[key][section] = clone(value);
+  }
+};
+
+/** Create a sender-owned outbound record and an in-flight DATA packet. */
+export function sendReliable(state, options) {
+  const { id, from, to, payload } = options;
+  if (!state.replicas[from] || !state.replicas[to] || from === to) throw Error('invalid reliable endpoints');
+  if (typeof id !== 'string' || !id || !Number.isFinite(payload)) throw Error('invalid reliable message');
+  if (!state.replicas[from].online) throw Error('sender is offline');
+  const key = ownerKey(from, id), sender = state.replicas[from], p = proto(sender);
+  if (p.outbound[key]) throw Error('duplicate sender logical message id');
+  const s = clone(state), local = proto(s.replicas[from]);
+  const record = {
+    key, id, from, to, payload, idempotencyKey: options.idempotencyKey ?? id,
+    status: 'CREATED', retries: 0, maxRetries: options.maxRetries ?? 0,
+    ackTimeout: options.ackTimeout ?? 3, backoff: options.backoff ?? 'fixed',
+    initialDelay: options.initialDelay ?? 1, maxDelay: options.maxDelay ?? 16,
+    retryAt: null, deadline: null, acknowledged: false,
+    persistence: options.persistence ?? 'durable', unavailablePolicy: options.unavailablePolicy ?? 'durable',
+    dedupPersistence: options.dedupPersistence ?? 'durable', effectPersistence: options.effectPersistence ?? 'durable',
+    dedup: options.dedup ?? 'message', ackLoss: options.ackLoss ?? false,
+    version: 1, attemptIds: []
+  };
+  local.outbound[key] = record;
+  if (record.persistence === 'durable') local.durable.outbound[key] = clone(record);
+  transmit(s, record, 'DATA');
+  s.history.push({ type: 'reliable-send', message: clone(options), logicalKey: key });
+  return s;
 }
-function transmit(s,m,from=m.from,to=m.to,kind='DATA'){const number=m.retries+1,link=s.network?.links?.[`${from}>${to}`],enabled=link?.enabled!==false;let x=s.network?.randomState??1;x>>>=0;x^=x<<13;x^=x>>>17;x^=x<<5;if(s.network)s.network.randomState=x>>>0;const min=link?.minLatency??0,max=link?.maxLatency??min,latency=min+(max>min?((x>>>0)%(max-min+1)):0),lost=!enabled||((x>>>0)/4294967296)<(link?.lossProbability??0);const a={id:s.messages.reduce((n,q)=>Math.max(n,q.id??0),0)+1,attemptId:`${m.id}:${number}:${kind}`,logicalId:m.id,messageId:m.id,number,from,to,kind,sentAt:s.clock,at:s.clock+latency,arrivalAt:s.clock+latency,actualArrival:null,outcome:lost?'LOST':'IN_TRANSIT',lifecycle:lost?'LOST':'IN_TRANSIT',retryOf:number>1?`${m.id}:${number-1}:DATA`:null,link:`${from}>${to}`,latencyDecision:latency,lossDecision:lost,protocol:'reliable'};s.reliable.attempts.push(a);s.messages.push(a);if(kind==='DATA'){m.deadline=s.clock+m.ackTimeout;m.status='IN_TRANSIT';}return a;}
-export function reliableActions(s){const r=s.reliable;if(!r)return[];const out=[],deadlines=[];for(const [id,replica] of Object.entries(s.replicas))if(replica.online)out.push({type:'crash',replica:id});else out.push({type:'restart',replica:id});for(const [id,replica] of Object.entries(s.replicas))if(replica.lifecycle==='RUNNING_AFTER_RECOVERY')for(const [peer,p] of Object.entries(s.replicas))if(peer!==id&&p.online)out.push({type:'reliable-recovery-sync',replica:id,peer,policy:'newer-version-wins'});for(const a of r.attempts){if(a.kind!=='DATA')continue;if(a.outcome==='IN_TRANSIT'&&a.arrivalAt<=s.clock)out.push({type:'reliable-arrive',attemptId:a.attemptId});if(s.replicas[a.to].online&&(a.outcome==='ARRIVED'||a.outcome==='QUEUED_DURABLE'||a.outcome==='QUEUED_VOLATILE'))out.push({type:'reliable-process',attemptId:a.attemptId});}
- for(let i=0;i<r.acks.length;i++){const a=r.acks[i];if(a.status==='IN_TRANSIT'&&a.arrivalAt<=s.clock)out.push({type:'reliable-ack-arrive',ackId:a.ackId});else if(a.status==='IN_TRANSIT')deadlines.push(a.arrivalAt);}
- for(const m of Object.values(r.messages))if(r.outstanding[m.id]&&!m.acknowledged&&m.status==='RETRY_SCHEDULED'){if(m.retryAt<=s.clock)out.push({type:'reliable-retry-send',messageId:m.id});else deadlines.push(m.retryAt);}else if(r.outstanding[m.id]&&!m.acknowledged&&m.deadline<=s.clock&&m.status!=='EXPIRED')out.push({type:'reliable-timeout',messageId:m.id});else if(r.outstanding[m.id]&&!m.acknowledged&&m.deadline>s.clock)deadlines.push(m.deadline);
- for(const a of r.attempts)if(a.kind==='DATA'&&a.outcome==='IN_TRANSIT'&&a.arrivalAt>s.clock)deadlines.push(a.arrivalAt);if(deadlines.length)out.push({type:'tick',amount:Math.min(...deadlines)-s.clock});return out;}
-export function reliableStep(state,e){if(e.type==='reliable-send'){const sent=sendReliable(state,e.message);sent.history.push({type:'reliable-send',message:structuredClone(e.message)});return sent;}const s=structuredClone(state),r=s.reliable;if(!r)throw Error('reliability protocol is not initialized');
- if(e.type==='reliable-arrive'){const a=r.attempts.find(x=>x.attemptId===e.attemptId);if(!a||a.kind!=='DATA'||a.outcome!=='IN_TRANSIT')throw Error('invalid data arrival');if(!Number.isFinite(a.arrivalAt)||s.clock<a.arrivalAt)throw Error('data arrival is before its virtual arrival time');a.actualArrival=s.clock;if(!s.replicas[a.to].online){const m=r.messages[a.messageId];if(m.unavailablePolicy==='durable'){(s.replicas[a.to].durableQueue??=[]).push(a.attemptId);a.outcome='QUEUED_DURABLE';}else if(m.unavailablePolicy==='volatile'){(s.replicas[a.to].volatileQueue??=[]).push(a.attemptId);a.outcome='QUEUED_VOLATILE';}else a.outcome='REJECTED';}else a.outcome='ARRIVED';}
- else if(e.type==='reliable-process'){const a=r.attempts.find(x=>x.attemptId===e.attemptId),m=r.messages[a?.messageId];if(!a||a.kind!=='DATA'||!['ARRIVED','QUEUED_DURABLE','QUEUED_VOLATILE'].includes(a.outcome)||!m||!s.replicas[a.to].online)throw Error('invalid data processing');const key=m.dedup==='key'?m.idempotencyKey:m.id;const duplicate=m.dedup!=='none'&&r.processed[`${m.to}:${key}`];if(!duplicate){r.processed[`${m.to}:${key}`]=true;s.replicas[m.to].value=(s.replicas[m.to].value??0)+m.payload;}a.outcome='PROCESSED';a.duplicate=Boolean(duplicate);m.status='PROCESSED';const ack=transmit(s,m,a.to,a.from,'ACK');ack.ackId=`ack:${a.attemptId}`;ack.messageId=m.id;ack.relatedAttemptId=a.attemptId;ack.status=ack.outcome;if(m.ackLoss){ack.outcome='LOST';ack.status='LOST';}r.acks.push(ack);m.status='ACKNOWLEDGEMENT_PENDING';}
- else if(e.type==='reliable-ack-arrive'){const a=r.acks.find(x=>x.ackId===e.ackId),m=r.messages[a?.messageId];if(!a||!m)throw Error('invalid acknowledgement');if(a.status==='ACKNOWLEDGED'){a.duplicate=true;return s;}if(a.kind!=='ACK'||a.status!=='IN_TRANSIT')throw Error('invalid acknowledgement');if(!Number.isFinite(a.arrivalAt)||s.clock<a.arrivalAt)throw Error('acknowledgement arrival is before its virtual arrival time');a.status='ACKNOWLEDGED';a.outcome='ACKNOWLEDGED';a.lifecycle='ACKNOWLEDGED';a.actualArrival=s.clock;m.acknowledged=true;m.status='ACKNOWLEDGED';delete r.outstanding[m.id];}
- else if(e.type==='reliable-timeout'){const m=r.messages[e.messageId];if(!m||m.acknowledged||!r.outstanding[m.id]||m.status==='RETRY_SCHEDULED')throw Error('invalid timeout');if(!Number.isFinite(m.deadline)||s.clock<m.deadline)throw Error('timeout is before its virtual deadline');if(m.retries>=m.maxRetries){m.status='EXPIRED';delete r.outstanding[m.id];}else{m.retries++;const d=Math.min(m.maxDelay,m.initialDelay*(m.backoff==='exponential'?2**(m.retries-1):1));m.retryAt=s.clock+d;m.status='RETRY_SCHEDULED';}}
- else if(e.type==='reliable-retry-send'){const m=r.messages[e.messageId];if(!m||m.acknowledged||m.status!=='RETRY_SCHEDULED'||!r.outstanding[m.id])throw Error('retry was cancelled');if(!Number.isFinite(m.retryAt)||s.clock<m.retryAt)throw Error('retry send is before its virtual retry time');transmit(s,m);} else if(e.type==='reliable-recovery-sync'){const target=s.replicas[e.replica],source=s.replicas[e.peer],policy=e.policy??'reject-divergent';if(!target?.online||!source?.online||target.lifecycle!=='RUNNING_AFTER_RECOVERY')throw Error('invalid recovery synchronization');const same=JSON.stringify(target.durableState)===JSON.stringify(source.durableState);if(!same&&policy==='reject-divergent')throw Error('divergent snapshots require policy');if(!['reject-divergent','source-wins','newer-version-wins'].includes(policy))throw Error('unknown recovery policy');const sourceWins=policy==='source-wins'||(policy==='newer-version-wins'&&(source.durableVersion??0)>(target.durableVersion??0));if(sourceWins){target.value=structuredClone(source.durableState);target.durableState=structuredClone(source.durableState);target.durableVersion=source.durableVersion??0;}const union=(a,b)=>[...new Set([...(a??[]),...(b??[])])];target.durableQueue=union(target.durableQueue,source.durableQueue);target.incoming=union(target.incoming,source.incoming);target.outgoing=union(target.outgoing,source.outgoing);target.lifecycle='RUNNING_AFTER_RECOVERY';target.history.push({type:'recovery-sync',peer:e.peer,policy,sourceVersion:source.durableVersion??0,at:s.clock});}
- else throw Error('unsupported reliability event');for(const a of [...r.attempts,...r.acks]){const q=s.messages.find(x=>x.attemptId===a.attemptId);if(q)Object.assign(q,a,{lifecycle:a.outcome??a.status});}s.history.push(structuredClone(e));return s;}
 
+function transmit(state, record, kind, ackFor = null) {
+  const from = kind === 'DATA' ? record.from : record.to;
+  const to = kind === 'DATA' ? record.to : record.from;
+  const link = state.network?.links?.[`${from}>${to}`], enabled = link?.enabled !== false;
+  let random = state.network?.randomState ?? 1;
+  random >>>= 0; random ^= random << 13; random ^= random >>> 17; random ^= random << 5;
+  if (state.network) state.network.randomState = random >>> 0;
+  const min = link?.minLatency ?? 0, max = link?.maxLatency ?? min;
+  const latency = min + (max > min ? ((random >>> 0) % (max - min + 1)) : 0);
+  const partitioned = state.partitions.some(partition => [partition.a, partition.b].sort().join('|') === [from, to].sort().join('|'));
+  const lost = !enabled || partitioned || ((random >>> 0) / 4294967296) < (link?.lossProbability ?? 0);
+  const number = record.retries + 1;
+  const attemptId = kind === 'ACK'
+    ? `${encodeURIComponent(record.from)}:${encodeURIComponent(record.id)}:ACK:${encodeURIComponent(ackFor ?? 'initial')}`
+    : `${encodeURIComponent(record.from)}:${encodeURIComponent(record.id)}:${number}:DATA`;
+  const packet = {
+    id: state.messages.reduce((n, item) => Math.max(n, item.id ?? 0), 0) + 1,
+    attemptId, logicalKey: record.key, messageId: record.id, from, to, kind,
+    value: kind === 'DATA' ? clone(record.payload) : null,
+    sentAt: state.clock, at: state.clock + latency, arrivalAt: state.clock + latency,
+    actualArrival: null, outcome: lost ? 'LOST' : 'IN_TRANSIT', lifecycle: lost ? 'LOST' : 'IN_TRANSIT',
+    link: `${from}>${to}`, latencyDecision: latency, lossDecision: lost, protocol: 'reliable'
+  };
+  if (kind === 'DATA') Object.assign(packet, {
+    idempotencyKey: record.idempotencyKey, dedupMode: record.dedup,
+    dedupPersistence: record.dedupPersistence, effectPersistence: record.effectPersistence,
+    unavailablePolicy: record.unavailablePolicy, ackLoss: record.ackLoss
+  });
+  state.messages.push(packet);
+  if (kind === 'DATA') {
+    record.attemptIds.push(attemptId);
+    record.deadline = state.clock + record.ackTimeout;
+    record.retryAt = null;
+    record.status = lost ? 'IN_TRANSIT' : 'IN_TRANSIT';
+    record.version++;
+    if (record.persistence === 'durable') proto(state.replicas[record.from]).durable.outbound[record.key] = clone(record);
+  }
+  return packet;
+}
 
+/** Return enabled local-protocol and virtual deadline transitions. */
+export function reliableActions(state) {
+  const actions = [], deadlines = [];
+  const hasReliableState = state.messages.some(packet => packet.protocol === 'reliable') || Object.values(state.replicas).some(replica => Object.keys(replica.protocol?.outbound ?? {}).length > 0);
+  if (!hasReliableState) return actions;
+  for (const replica of Object.values(state.replicas)) {
+    actions.push(replica.online ? { type: 'crash', replica: replica.id } : { type: 'restart', replica: replica.id });
+    if (replica.online && replica.lifecycle === 'RUNNING_AFTER_RECOVERY') {
+      for (const peer of Object.values(state.replicas)) if (peer.id !== replica.id && peer.online)
+        actions.push({ type: 'reliable-recovery-sync', replica: replica.id, peer: peer.id, policy: 'reject-conflicts' });
+    }
+    const p = proto(replica);
+    for (const packet of state.messages) {
+      if (packet.protocol !== 'reliable' || packet.to !== replica.id) continue;
+      if (packet.outcome === 'IN_TRANSIT') {
+        if (packet.arrivalAt <= state.clock) {
+          if (packet.kind === 'DATA' || replica.online) actions.push(packet.kind === 'ACK'
+            ? { type: 'reliable-ack-arrive', attemptId: packet.attemptId }
+            : { type: 'reliable-arrive', attemptId: packet.attemptId });
+          else actions.push({ type: 'reliable-ack-arrive', attemptId: packet.attemptId });
+        } else deadlines.push(packet.arrivalAt);
+      } else if (packet.kind === 'DATA' && packet.outcome === 'QUEUED_DURABLE' && replica.online) {
+        actions.push({ type: 'reliable-restore-inbox', attemptId: packet.attemptId });
+      } else if (packet.kind === 'ACK' && packet.outcome === 'QUEUED_DURABLE' && replica.online) {
+        actions.push({ type: 'reliable-ack-arrive', attemptId: packet.attemptId });
+      }
+    }
+    if (!replica.online) continue;
+    for (const attemptId of p.inbox) {
+      const packet = state.messages.find(item => item.attemptId === attemptId);
+      if (packet?.kind === 'DATA' && packet.outcome === 'ARRIVED') actions.push({ type: 'reliable-process', attemptId });
+    }
+    for (const record of Object.values(p.outbound)) {
+      if (record.acknowledged || record.status === 'EXPIRED') continue;
+      if (record.status === 'RETRY_SCHEDULED') {
+        if (record.retryAt <= state.clock) actions.push({ type: 'reliable-retry-send', logicalKey: record.key, replica: replica.id });
+        else deadlines.push(record.retryAt);
+      } else if (record.deadline <= state.clock) actions.push({ type: 'reliable-timeout', logicalKey: record.key, replica: replica.id });
+      else deadlines.push(record.deadline);
+    }
+  }
+  if (deadlines.length) {
+    const next = Math.min(...deadlines);
+    if (next > state.clock) actions.push({ type: 'tick', amount: next - state.clock });
+  }
+  return actions;
+}
 
-
-
-
-
-
-
-
-
-
+/** Apply one reliable transition, mutating only the participating local state and packet. */
+export function reliableStep(state, event) {
+  if (event.type === 'reliable-send') return sendReliable(state, event.message);
+  const s = clone(state), packet = s.messages.find(item => item.attemptId === event.attemptId);
+  if (event.type === 'reliable-arrive') {
+    if (!packet || packet.protocol !== 'reliable' || packet.kind !== 'DATA' || packet.outcome !== 'IN_TRANSIT') throw Error('invalid data arrival');
+    if (s.clock < packet.arrivalAt) throw Error('data arrival is before its virtual arrival time');
+    const receiver = s.replicas[packet.to], p = proto(receiver);
+    packet.actualArrival = s.clock;
+    if (!receiver.online) {
+      const outcome = packet.unavailablePolicy;
+      if (outcome === 'durable' || outcome === 'volatile') {
+        p.inbox.push(packet.attemptId); packet.outcome = outcome === 'durable' ? 'QUEUED_DURABLE' : 'QUEUED_VOLATILE';
+        if (outcome === 'durable') persist(receiver, 'array', 'inbox', { id: packet.attemptId }, true);
+      } else packet.outcome = 'REJECTED';
+    } else {
+      packet.outcome = 'ARRIVED'; p.inbox.push(packet.attemptId);
+    }
+  } else if (event.type === 'reliable-process') {
+    if (!packet || packet.kind !== 'DATA' || packet.outcome !== 'ARRIVED') throw Error('invalid data processing');
+    const receiver = s.replicas[packet.to];
+    if (!receiver.online || !proto(receiver).inbox.includes(packet.attemptId)) throw Error('receiver does not own this inbox entry');
+    const p = proto(receiver);
+    const dedupKey = packet.dedupMode === 'key' ? JSON.stringify([packet.from, packet.idempotencyKey]) : packet.logicalKey;
+    const duplicate = packet.dedupMode !== 'none' && Boolean(p.processed[dedupKey]);
+    if (!duplicate) {
+      receiver.value = (receiver.value ?? 0) + packet.value;
+      if (packet.effectPersistence === 'durable') receiver.durableState = clone(receiver.value);
+      p.processed[dedupKey] = { logicalKey: packet.logicalKey, attemptId: packet.attemptId, at: s.clock };
+      p.processingHistory.push({ logicalKey: packet.logicalKey, attemptId: packet.attemptId, duplicate: false, at: s.clock });
+      if (packet.dedupPersistence !== 'volatile') p.durable.processed[dedupKey] = clone(p.processed[dedupKey]);
+    } else p.processingHistory.push({ logicalKey: packet.logicalKey, attemptId: packet.attemptId, duplicate: true, at: s.clock });
+    p.inbox = p.inbox.filter(id => id !== packet.attemptId);
+    packet.outcome = 'PROCESSED'; packet.lifecycle = 'PROCESSED'; packet.duplicate = duplicate;
+    if (packet.dedupPersistence !== 'volatile') p.durable.processingHistory = clone(p.processingHistory);
+    const ack = transmit(s, { from: packet.from, to: packet.to, id: packet.messageId, key: packet.logicalKey, attemptIds: [] }, 'ACK', packet.attemptId);
+    ack.relatedAttemptId = packet.attemptId;
+    if (packet.ackLoss && ack.outcome !== 'LOST') { ack.outcome = 'LOST'; ack.lifecycle = 'LOST'; ack.lossDecision = true; }
+    p.pendingAcks.push(ack.attemptId);
+    if (packet.dedupPersistence !== 'volatile') p.durable.pendingAcks = clone(p.pendingAcks);
+  } else if (event.type === 'reliable-ack-arrive') {
+    if (!packet || packet.kind !== 'ACK' || packet.protocol !== 'reliable') throw Error('invalid acknowledgement');
+    if (packet.outcome === 'ACKNOWLEDGED') packet.duplicate = true;
+    else {
+      if (!['IN_TRANSIT', 'QUEUED_DURABLE'].includes(packet.outcome) || (packet.outcome === 'IN_TRANSIT' && s.clock < packet.arrivalAt)) throw Error(s.clock < packet.arrivalAt ? 'acknowledgement arrival is before its virtual arrival time' : 'invalid acknowledgement');
+      const sender = s.replicas[packet.to], p = proto(sender), record = p.outbound[packet.logicalKey];
+      if (!sender.online) {
+        const policy = record?.unavailablePolicy ?? 'durable';
+        if (policy === 'durable') { packet.outcome = 'QUEUED_DURABLE'; packet.lifecycle = 'QUEUED_DURABLE'; if (!p.durable.inbox.some(item => item.id === packet.attemptId)) p.durable.inbox.push({ id: packet.attemptId }); }
+        else if (policy === 'volatile') { packet.outcome = 'QUEUED_VOLATILE'; packet.lifecycle = 'QUEUED_VOLATILE'; p.inbox.push(packet.attemptId); }
+        else { packet.outcome = 'REJECTED'; packet.lifecycle = 'REJECTED'; }
+      } else {
+        if (!record) { packet.actualArrival = s.clock; packet.outcome = 'UNMATCHED'; packet.lifecycle = 'UNMATCHED'; }
+        else {
+          packet.actualArrival = s.clock; packet.outcome = 'ACKNOWLEDGED'; packet.lifecycle = 'ACKNOWLEDGED';
+          record.acknowledged = true; record.status = 'ACKNOWLEDGED'; record.retryAt = null; record.version++;
+        }
+        p.inbox = p.inbox.filter(id => id !== packet.attemptId);
+        p.durable.inbox = p.durable.inbox.filter(item => item.id !== packet.attemptId);
+        if (record?.persistence === 'durable') p.durable.outbound[packet.logicalKey] = clone(record);
+      }
+    }
+  } else if (event.type === 'reliable-restore-inbox') {
+    if (!packet || packet.kind !== 'DATA' || packet.outcome !== 'QUEUED_DURABLE' || !s.replicas[packet.to].online) throw Error('invalid durable inbox restoration');
+    packet.outcome = 'ARRIVED'; packet.lifecycle = 'ARRIVED';
+  } else if (event.type === 'reliable-timeout') {
+    const record = localOutbound(s, event.logicalKey, event.replica);
+    if (!record || record.from !== event.replica || !s.replicas[record.from].online || record.acknowledged || record.status === 'RETRY_SCHEDULED') throw Error('invalid timeout');
+    if (s.clock < record.deadline) throw Error('timeout is before its virtual deadline');
+    if (record.retries >= record.maxRetries) { record.status = 'EXPIRED'; record.version++; }
+    else {
+      record.retries++;
+      const delay = Math.min(record.maxDelay, record.initialDelay * (record.backoff === 'exponential' ? 2 ** (record.retries - 1) : 1));
+      record.retryAt = s.clock + delay; record.status = 'RETRY_SCHEDULED'; record.version++;
+    }
+    if (record.persistence === 'durable') proto(s.replicas[record.from]).durable.outbound[record.key] = clone(record);
+  } else if (event.type === 'reliable-retry-send') {
+    const record = localOutbound(s, event.logicalKey, event.replica);
+    if (!record || !s.replicas[record.from].online || record.acknowledged || record.status !== 'RETRY_SCHEDULED') throw Error('retry was cancelled');
+    if (s.clock < record.retryAt) throw Error('retry send is before its virtual retry time');
+    transmit(s, record, 'DATA');
+  } else if (event.type === 'reliable-recovery-sync') {
+    const target = s.replicas[event.replica], peer = s.replicas[event.peer];
+    if (!target?.online || target.lifecycle !== 'RUNNING_AFTER_RECOVERY' || !peer?.online || target.id === peer.id) throw Error('invalid recovery synchronization');
+    const tp = proto(target), pp = proto(peer), policy = event.policy ?? 'reject-conflicts';
+    if (!['reject-conflicts', 'prefer-peer', 'prefer-target'].includes(policy)) throw Error('unknown synchronization policy');
+    const conflicts = Object.keys(tp.processed).filter(key => pp.processed[key] && JSON.stringify(tp.processed[key]) !== JSON.stringify(pp.processed[key]));
+    if (conflicts.length && policy === 'reject-conflicts') throw Error('conflicting processed-message metadata');
+    for (const [key, value] of Object.entries(pp.processed)) {
+      if (!tp.processed[key] || policy === 'prefer-peer') tp.processed[key] = clone(value);
+    }
+    tp.durable.processed = clone(tp.processed);
+    target.history.push({ type: 'recovery-sync', peer: peer.id, policy, conflicts, at: s.clock });
+  } else throw Error('unsupported reliability event');
+  s.history.push(clone(event));
+  return s;
+}
