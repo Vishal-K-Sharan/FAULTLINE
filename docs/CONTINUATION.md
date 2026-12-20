@@ -67,3 +67,12 @@ ode --test: 40 passed. Ran reliability and booking CLIs. Runtime reports copied 
 - Live partition injection and cancellation are unavailable and marked so; the defective scenario includes actual partition/heal events. Corrected scenario count is derived from an engine exploration of its recorded coordinator schedule. Defective original trace ordering is now partition → both local accepts → first confirmation → heal → conflicting confirmation; minimized trace still preserves the violation.
 - Added end-to-end HTTP route and static control-wiring tests. `node --check apps/web/server.js`, `node --check apps/web/public/app.js`, and `node --test` pass (45 tests). Both `node apps/cli/src/main.js` and `node apps/cli/src/reliability.js` ran successfully. Random booking report output from the CLI should be restored before commit if it differs only in generated report IDs/fingerprints.
 - Browser automation and host loopback probes cannot reach `127.0.0.1:4173` in this environment (refused/timed out). In-process Node HTTP integration tests do pass. Do not claim browser-verified acceptance. Exact remaining action: run `node apps/web/server.js` on the host and verify controls in the user's browser when that browser is reachable; no frontend tests currently require external packages.
+
+## Reliability correctness repair checkpoint
+- Branch: `fix/reliability-ack-lifecycle`, based on 6fc0418.
+- ACK attempts remain shared/network-visible but are excluded from DATA arrival/process actions; direct use of those handlers rejects ACK-kind attempts. ACK completion sets status/outcome/lifecycle to ACKNOWLEDGED and removes scheduler eligibility.
+- Virtual-time checks now live in reliableStep for DATA arrival, ACK arrival, timeout, and retry-send. Replay goes through these checks.
+- Removed ackLatency from reliable options/state; reverse-link virtual network latency is the sole ACK latency source.
+- Regression coverage currently passes: ACK lifecycle and sender immutability; reverse-link ACK arrival transition; ACK cannot create explorer duplicate effect; premature and exact-boundary DATA/ACK/deadline/retry events; replay rejection; lost-ACK retry and duplicate suppression.
+- `node --check` on the four requested JS files passes; `node --test`: 48 passed. Both CLI demos executed successfully. Generated reports restored.
+- Next: final full diff review, commit on this feature branch, push `HEAD` to `origin` using `git push -u origin HEAD`, and verify remote branch/upstream. Do not merge or push directly to master.
