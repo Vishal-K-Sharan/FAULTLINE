@@ -14,3 +14,9 @@ Next concrete work: implement reliable-network crash recovery policies as explic
 - Reliability CLI now includes retry exhaustion. Tests: node --test 33 passed. Both reliability and booking CLIs executed; generated booking reports saved externally and tracked fixtures restored.
 - Known gaps: network.js pre-existing trailing blank line remains uncommitted. Reliability layer remains an overlay, not fully unified with legacy messages. Recovery sync, ACK retry/duplicate scenario coverage, failure minimization for reliability, complete CLI modes and the broader MVP roadmap remain.
 - Next: add explicit late-ack schedule tests through BFS and durable/volatile crash transition exploration, then refactor reliability attempts into shared network message queue.
+
+## Latest checkpoint after db6ed51
+- Added volatile queue loss on crash and regression test; durable queue processing after restart remains tested.
+- node --test: 34 passed. Both CLIs executed. Generated booking output preserved externally and tracked report fixtures restored.
+- Current pre-existing packages/engine/src/network.js modification is only an extra trailing blank line and remains untouched/uncommitted.
+- Next task: unify reliable attempts and legacy messages under one lifecycle/message queue, then implement reliability-specific failure exploration + minimization/replay and full CLI scenarios. Do not claim subsystem complete until that is done.

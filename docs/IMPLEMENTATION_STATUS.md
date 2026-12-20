@@ -93,3 +93,8 @@ ode --test: 31 passed. Booking CLI executed; random generated reports preserved 
 - CLI reliability demonstration now reports retry exhaustion; booking CLI still executes the counterexample pipeline.
 - Verified node --test: 33 passed. Both CLI scripts executed.
 - Not complete: recovery synchronization is not a protocol, volatile/durable queues are only represented for reliability attempts, and shared standard/reliable message pipeline and reliability failure minimization remain incomplete.
+
+## Crash queue regression
+- Crash clears volatile queued reliable attempts by recording LOST_VOLATILE_QUEUE; restart does not reprocess them. Durable queue recovery remains covered by existing test.
+- Current complete suite: 34 passing Node tests. Reliability and booking CLIs both executed.
+- Remaining subsystem gaps: reliability remains a parallel message model rather than a unified legacy queue; CLI does not yet run all requested success/retry/crash cases; crash/recovery synchronization and minimization for reliability failures remain incomplete.
