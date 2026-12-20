@@ -1,12 +1,12 @@
-# FAULTLINE failure 2b45229d-fd1e-41dd-867d-c10d3ed26b6a
+# FAULTLINE failure 66af98bc-f2f3-42e1-ba27-50036600c35c
 
 - Invariant: **booking-exclusive-equipment-timeslot** — confirmed_bookings(equipment, timeslot) <= 1
 - Affected replicas: client-a, client-b
 - First violation event index: 4
 - Events: 5 original, 4 minimized (1 removed)
 - Candidate replays: 10; globally minimal: no
-- Initial fingerprint: `484444960917d37d7b058e9ab488aeb69e8819e986509714f5863ba49aab240b`
-- Failure fingerprint: `0ed83d486ef5001d86c2cdea749d6d361ffa70b3e74d492a5a4f96eba87c3e8b`
+- Initial fingerprint: `872c6ac11b9160241867df6622cb377ad13e36dd18598b30582693b450db3ebd`
+- Failure fingerprint: `a13f25472e5c64149a4633b7b2cd55617bde2b3b23a915d2ce0585cdf4e38441`
 
 ## Original history
 

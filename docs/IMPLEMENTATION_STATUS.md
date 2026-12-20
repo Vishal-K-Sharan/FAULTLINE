@@ -20,3 +20,9 @@ Server authority preserves exclusive booking consistency but sacrifices confirma
 ## Verification
 - `node --test`: 18 passed, 0 failed.
 - `node apps/cli/src/main.js`: executed; reports generated under reports/.
+
+## Advanced virtual network (partial, tested)
+- Network configuration now records seeded deterministic latency bounds; message timestamps are assigned using virtual time and seeded state.
+- Delivery is rejected until the message timestamp is eligible. Ties retain message IDs/queue order; explicit message-index deliveries allow alternate eligible order exploration.
+- Tests cover minimum latency, virtual clock boundaries, reproducible simultaneous arrivals and explorer delivery order. Full randomized loss policy and connectivity topology remain incomplete; loss currently uses explicit drop events, and partitions are pairwise blocks.
+- Latest verification: node --test 21 passed; node apps/cli/src/main.js executed.
