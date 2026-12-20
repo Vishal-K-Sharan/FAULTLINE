@@ -1,0 +1,4 @@
+import test from 'node:test'; import assert from 'node:assert/strict'; import {createState,step,hashState,explore} from '../packages/engine/src/engine.js';
+test('replicas isolate writes and queue peer messages',()=>{const s=step(createState(['a','b']),{type:'write',replica:'a',value:7,delay:1});assert.equal(s.replicas.b.value,0);assert.equal(s.messages.length,1);});
+test('replay is deterministic and delivery applies queued operation',()=>{const a=step(step(createState(['a','b']),{type:'write',replica:'a',value:3,delay:0}),{type:'deliver',index:0});assert.equal(a.replicas.b.value,3);assert.equal(hashState(a),hashState(structuredClone(a)));});
+test('bounded explorer detects divergent reachable states',()=>{const r=explore({initial:createState(['a','b']),actions:()=>[{type:'write',replica:'a',value:1}],property:s=>s.replicas.a.value===s.replicas.b.value,maxDepth:2});assert.ok(r.failures.length);});
