@@ -2,7 +2,7 @@
 export function enabledNetworkActions(state) {
   const actions=[];
   for(let index=0;index<state.messages.length;index++){
-    const m=state.messages[index];
+    const m=state.messages[index];if(m.protocol==='reliable')continue;
     if(m.lifecycle==='ARRIVED'||m.lifecycle==='QUEUED_FOR_PROCESSING') actions.push({type:'process',index});
     else if(state.clock>=m.at) actions.push({type:'arrive',index});
   }
@@ -20,4 +20,5 @@ export function partitionGroups(state,groups){
   next.history.push({type:'partition-groups',groups:structuredClone(groups)});
   return next;
 }
+
 

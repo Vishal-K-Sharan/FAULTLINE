@@ -36,3 +36,9 @@ Next concrete work: implement reliable-network crash recovery policies as explic
 ## Model checking follow-on
 - Added property metadata helpers for safety/consistency and explicit bounded-liveness checks with assumptions and bound reporting. 38 tests pass.
 - Next after reliability integration: connect property descriptors into explorer failure records; then validate conservative POR against unreduced BFS/DFS, add benchmark harness, and proceed to adapters/UI only when dependency access permits.
+
+## Shared queue integration checkpoint
+- Reliable data and ack attempts enter common state.messages as protocol-tagged records; legacy network enumerator skips these and reliable scheduler executes them. Ack physical attempt IDs no longer collide with data attempts.
+- ACK loss status fixed; regression coverage verifies lost ack and unique shared attempt IDs.
+- Tests 39 pass. Reliability and booking CLIs executed. Runtime report outputs preserved externally, tracked report fixtures restored.
+- Next: finish full message registry unification (remove sidecar duplication), formal recovery sync and reliability demo matrix; then advance remaining master roadmap.

@@ -115,3 +115,9 @@ ode --test: 35 passed. Booking CLI ran and generated report snapshots were prese
 ## Property classification foundation
 - Added explicit safety, consistency and bounded-liveness property descriptors with evidence. Bounded liveness requires declared assumptions and a bound; it does not claim unbounded proof.
 - node --test: 38 passed. Reliability and booking CLI runs passed in preceding verified milestone.
+
+## Shared reliable attempt queue
+- Reliable data and ACK delivery attempts are now also represented in the common state.messages network queue with shared attempt identifiers and lifecycle/outcome fields; generic network action enumeration skips these records to prevent duplicate execution while reliability transitions own processing.
+- Fixed ACK physical attempt identity being overwritten by its related data attempt, and fixed forced ACK loss status so lost acknowledgements cannot arrive.
+- Regression test checks shared queue representation and unique attempt identity. node --test: 39 passed. Reliability and booking CLIs executed; generated report copies preserved outside repo and fixtures restored.
+- Still incomplete: reliability remains a sidecar registry; crash/recovery synchronization, full demo matrix, full engine unification and remaining product roadmap need work.
