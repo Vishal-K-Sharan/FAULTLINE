@@ -16,14 +16,65 @@ export function run(mode = 'defective') {
     const state = correctedBooking();
     const initial = initialBookingState();
     const result = explore({ initial, actions: current => { const event = state.history[current.history.length]; return event ? [event] : []; }, property: bookingInvariant, maxDepth: state.history.length, maxStates: state.history.length + 1 });
-    return { mode, violated: !bookingInvariant(state), state, events: state.history, statistics: { statesExplored: result.statesExplored, failures: result.failures.length, termination: result.termination }, initial, original: state.history, minimized: [] };
+    return { mode, violated: !bookingInvariant(state), state, events: state.history, statistics: { statesExplored: result.statesExplored, failures: result.failures.length, termination: result.termination }, initial, original: state.history, minimized: [], fingerprint: hashState(state) };
   }
   if (mode !== 'defective') throw new TypeError('mode must be defective or corrected');
   const { initial, result, property } = exploreBuggyBooking();
   const found = result.failures[0];
   if (!found) throw new Error('booking invariant failure not found');
   const failure = investigateFailure({ initial, schedule: found.path, invariantId: 'booking-exclusive-equipment-timeslot', description: 'confirmed_bookings(equipment, timeslot) <= 1', property });
-  return { mode, violated: true, state: replay(initial, failure.schedule), events: failure.schedule, statistics: { statesExplored: result.statesExplored, failures: result.failures.length, termination: result.termination }, initial, original: failure.schedule, minimized: failure.minimizedSchedule, minimization: failure.minimization, failure, fingerprint: hashState(replay(initial, failure.minimizedSchedule)) };
+  const state = replay(initial, failure.schedule);
+  return { mode, violated: true, state, events: failure.schedule, statistics: { statesExplored: result.statesExplored, failures: result.failures.length, termination: result.termination }, initial, original: failure.schedule, minimized: failure.minimizedSchedule, minimization: failure.minimization, failure, fingerprint: hashState(state) };
+}
+
+function evidenceFor(result) {
+  return {
+    runId: result.id,
+    timestamp: result.createdAt,
+    mode: result.mode,
+    invariant: { id: 'booking-exclusive-equipment-timeslot', description: 'confirmed_bookings(equipment, timeslot) <= 1' },
+    verdict: result.violated ? 'VIOLATION' : 'PASS',
+    statistics: result.statistics,
+    originalSchedule: result.original ?? result.events ?? [],
+    minimizedSchedule: result.minimization ? (result.minimized ?? []) : null,
+    minimization: result.minimization ?? null,
+    finalStateFingerprint: result.fingerprint ?? hashState(result.state),
+    failure: result.failure ? {
+      id: result.failure.id,
+      invariant: result.failure.invariant,
+      affectedReplicas: result.failure.affectedReplicas,
+      firstViolationEventIndex: result.failure.firstViolationEventIndex,
+      firstViolationEvent: Number.isInteger(result.failure.firstViolationEventIndex) ? (result.original ?? [])[result.failure.firstViolationEventIndex] ?? null : null,
+      relevantFingerprints: result.failure.fingerprints,
+      facts: result.failure.facts,
+      inference: result.failure.inference
+    } : null,
+    note: result.violated ? undefined : 'No counterexample was found in the checked execution.'
+  };
+}
+
+export function evidenceMarkdown(evidence) {
+  const lines = [
+    '# FAULTLINE execution evidence', '',
+    `- Run ID: ${evidence.runId}`,
+    `- Timestamp: ${evidence.timestamp}`,
+    `- Mode: ${evidence.mode}`,
+    `- Invariant: ${evidence.invariant.description}`,
+    `- Verdict: ${evidence.verdict}`,
+    `- States explored: ${evidence.statistics.statesExplored}`,
+    `- Failures found: ${evidence.statistics.failures}`,
+    `- Termination: ${evidence.statistics.termination}`,
+    `- Final state fingerprint: ${evidence.finalStateFingerprint}`
+  ];
+  if (evidence.failure) {
+    lines.push('', '## Failure details', '', `- Failure ID: ${evidence.failure.id}`, `- Affected replicas: ${(evidence.failure.affectedReplicas ?? []).join(', ') || 'not recorded'}`, `- First violation event index: ${evidence.failure.firstViolationEventIndex}`, '', '### First violation event', '', '```json', JSON.stringify(evidence.failure.firstViolationEvent, null, 2), '```', '', '### Relevant fingerprints', '', '```json', JSON.stringify(evidence.failure.relevantFingerprints, null, 2), '```', '', '### Recorded facts and inferred explanation', '', 'Recorded facts:', '', '```json', JSON.stringify(evidence.failure.facts, null, 2), '```', '', 'Inferred explanation:', '', '```json', JSON.stringify(evidence.failure.inference, null, 2), '```');
+  } else {
+    lines.push('', evidence.note);
+  }
+  lines.push('', '## Original schedule', '', '```json', JSON.stringify(evidence.originalSchedule, null, 2), '```');
+  if (evidence.minimizedSchedule !== null) lines.push('', '## Minimized schedule', '', '```json', JSON.stringify(evidence.minimizedSchedule, null, 2), '```');
+  if (evidence.minimization) lines.push('', '## Minimization', '', '```json', JSON.stringify(evidence.minimization, null, 2), '```');
+  return lines.join('\n') + '\n';
 }
 
 function json(res, status, value) {
@@ -49,7 +100,21 @@ export function createWorkbenchServer() {
       if (req.method === 'GET' && url.pathname === '/api/stats') return json(res, 200, { ...totals, recent: history.length });
       if (req.method === 'GET' && url.pathname === '/api/results') return json(res, 200, { results: history.slice(-10).reverse().map(({ id, mode, violated, statistics, createdAt }) => ({ id, mode, violated, statistics, createdAt })) });
       if (req.method === 'GET' && url.pathname.startsWith('/api/results/')) {
-        const result = history.find(x => x.id === url.pathname.slice('/api/results/'.length));
+        const remainder = url.pathname.slice('/api/results/'.length);
+        const exportMatch = remainder.match(/^([a-zA-Z0-9-]+)\/export$/);
+        if (exportMatch) {
+          const format = url.searchParams.get('format');
+          if (!['json', 'markdown'].includes(format)) return json(res, 400, { error: 'format must be json or markdown' });
+          const result = history.find(x => x.id === exportMatch[1]);
+          if (!result) return json(res, 404, { error: 'result not found' });
+          const evidence = evidenceFor(result);
+          const body = format === 'json' ? JSON.stringify(evidence, null, 2) + '\n' : evidenceMarkdown(evidence);
+          const extension = format === 'json' ? 'json' : 'md';
+          const contentType = format === 'json' ? 'application/json; charset=utf-8' : 'text/markdown; charset=utf-8';
+          res.writeHead(200, { 'content-type': contentType, 'content-length': Buffer.byteLength(body), 'content-disposition': `attachment; filename="faultline-${result.id}.${extension}"`, 'cache-control': 'no-store' });
+          return res.end(body);
+        }
+        const result = history.find(x => x.id === remainder);
         return result ? json(res, 200, result) : json(res, 404, { error: 'result not found' });
       }
       if (req.method === 'GET' && url.pathname === '/api/run') {

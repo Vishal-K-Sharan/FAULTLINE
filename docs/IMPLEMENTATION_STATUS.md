@@ -1,5 +1,14 @@
 # Implementation status
 
+## Workbench V1 evidence exports and completion pass
+- Added visible Download JSON and Download Markdown controls bound to the currently selected in-memory execution. Loads from recent history update the selected ID before export.
+- Added validated `/api/results/:id/export?format=json|markdown` routes with attachment content types and safe run-derived filenames. Unknown IDs return 404; unsupported formats return 400.
+- Evidence is assembled from recorded engine run data: run ID/timestamp/mode, invariant/verdict, exploration statistics, original schedule, minimized schedule and minimization data when present, final-state fingerprint, and failure ID/invariant/affected replicas/first observed event/fingerprints/facts/inference when present. Corrected runs explicitly state that no counterexample was found in the checked execution.
+- Added HTTP integration coverage for both export formats and both defective and corrected runs, plus invalid formats/run IDs and UI control wiring.
+- Replaced the malformed README with Windows PowerShell setup, test, CLI, workbench, usage, architecture, and limitations instructions. Documented the native Node.js stack accurately.
+- Verification: `node --test` 56 passed; `node --check apps/web/server.js` and `node --check apps/web/public/app.js` passed; both booking and reliability CLI demonstrations completed. CLI-generated tracked booking reports were restored, leaving no random generated report changes.
+- Browser smoke-test limitation: the existing Brave browser could not reach `127.0.0.1:4173` (ERR_CONNECTION_TIMED_OUT) although in-process HTTP integration tests pass. Browser-side download interaction remains unverified in this environment.
+
 ## Reliability follow-up correctness fixes
 - Recovery action enumeration inspects receiver dedup metadata and emits `reject-conflicts` only when no conflict exists; conflicting peers produce explicit `prefer-peer` and `prefer-target` alternatives. Explorer-generated recovery schedules therefore do not throw on the default rejecting policy.
 - Processing a durable inbox packet removes its ID from active and durable inbox lists. A crash/restart after processing does not restore stale queue entries.
