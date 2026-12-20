@@ -12,6 +12,7 @@ function clearNotice() { $('notice').className = 'notice hidden'; }
 function setBusy(busy) {
   ui.busy = busy;
   for (const id of ['run', 'runCorrected', 'newRun', 'refresh']) $(id).disabled = busy;
+  $('downloadJson').disabled = busy || !ui.result; $('downloadMarkdown').disabled = busy || !ui.result;
   $('run').textContent = busy ? '◌ Exploring…' : '▶ Run defective';
   $('runCorrected').textContent = busy ? '◌ Running…' : 'Run corrected';
 }
@@ -26,6 +27,7 @@ function showEmpty() {
   $('involved').textContent = ''; $('verdict').textContent = 'NOT RUN'; $('verdict').className = 'badge muted'; $('preserved').textContent = 'WAITING'; $('preserved').className = 'badge muted'; $('replayStatus').textContent = 'Ready';
   $('failureJson').textContent = 'No failure evidence loaded.'; $('stepLabel').textContent = 'Step 0'; $('scrub').value = 0; $('scrub').max = 0;
   $('replayOriginal').disabled = true; $('replayMin').disabled = true;
+  $('selectedRun').textContent = 'No execution selected'; $('downloadJson').disabled = true; $('downloadMarkdown').disabled = true;
 }
 async function loadRecent() {
   const { results } = await request('/api/results');
@@ -54,6 +56,7 @@ async function run(mode) {
 }
 async function displayResult(result) {
   ui.result = result; ui.initial = result.initial; ui.original = result.original ?? result.events ?? []; ui.minimized = result.minimized ?? []; ui.schedule = [...ui.original]; ui.index = 0;
+  $('selectedRun').textContent = `Selected: ${result.id} · ${result.mode}`; $('downloadJson').disabled = false; $('downloadMarkdown').disabled = false;
   $('states').textContent = result.statistics.statesExplored; $('failures').textContent = result.statistics.failures; $('verdict').textContent = result.violated ? 'VIOLATION FOUND' : 'PASS'; $('verdict').className = 'badge ' + (result.violated ? 'danger' : 'success');
   $('resultText').textContent = result.violated ? 'The engine found conflicting confirmed bookings for the same exclusive equipment and time slot.' : 'The authoritative coordinator confirmed one request and rejected the competing booking.';
   $('involved').textContent = result.violated ? 'Affected replicas · ' + (result.failure?.affectedReplicas?.join(' · ') || 'not reported') : 'No conflicting confirmed bookings';
@@ -65,6 +68,25 @@ async function displayResult(result) {
   $('replayOriginal').disabled = ui.original.length === 0; $('replayMin').disabled = !result.minimization || ui.minimized.length === 0;
   $('failureJson').textContent = JSON.stringify({ id: result.id, invariant: result.failure?.invariant, affectedReplicas: result.failure?.affectedReplicas ?? [], original: ui.original, minimized: ui.minimized, minimization: result.minimization ?? null }, null, 2);
   updateTopology(result.state); renderEvents(); await renderReplay(); $('replayStatus').textContent = result.violated ? 'Reproducible' : 'Pass';
+}
+async function downloadEvidence(format) {
+  if (!ui.result || ui.busy) return;
+  const button = format === 'json' ? $('downloadJson') : $('downloadMarkdown');
+  const originalLabel = button.textContent;
+  button.disabled = true; button.textContent = 'Preparing…';
+  try {
+    const response = await fetch(`/api/results/${encodeURIComponent(ui.result.id)}/export?format=${encodeURIComponent(format)}`);
+    if (!response.ok) {
+      let message = `Export failed (${response.status})`;
+      try { message = (await response.json()).error ?? message; } catch {}
+      throw new Error(message);
+    }
+    const blob = await response.blob();
+    const name = response.headers.get('content-disposition')?.match(/filename="([a-zA-Z0-9._-]+)"/)?.[1] ?? `faultline-${ui.result.id}.${format === 'json' ? 'json' : 'md'}`;
+    const objectUrl = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = objectUrl; link.download = name; link.click(); setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    notice(`${format.toUpperCase()} evidence downloaded for ${ui.result.id}.`, 'success');
+  } catch (error) { notice(`Could not export selected execution: ${error.message}`, 'error'); }
+  finally { button.disabled = !ui.result; button.textContent = originalLabel; }
 }
 function updateTopology(state) {
   const partitions = state?.partitions ?? [];
@@ -118,6 +140,8 @@ document.querySelectorAll('.tab').forEach(button => button.addEventListener('cli
 document.querySelectorAll('[data-nav]').forEach(button => button.addEventListener('click', () => button.dataset.nav === 'overview' ? navigate('overview') : button.dataset.nav === 'failure' ? showFailure() : navigate('replay')));
 $('run').addEventListener('click', () => run('defective'));
 $('runCorrected').addEventListener('click', () => run('corrected'));
+$('downloadJson').addEventListener('click', () => downloadEvidence('json'));
+$('downloadMarkdown').addEventListener('click', () => downloadEvidence('markdown'));
 $('newRun').addEventListener('click', () => { if (ui.busy) return; stopPlayback(); navigate('overview'); clearNotice(); showEmpty(); updateTopology(null); notice('Ready for a new simulation. Previous runs remain available under Recent executions.', 'success'); });
 $('refresh').addEventListener('click', async () => { try { await Promise.all([loadRecent(), loadStats()]); notice('Execution history and simulation statistics refreshed from the workbench server.', 'success'); } catch (error) { notice(`Could not refresh results: ${error.message}`, 'error'); } });
 $('showFailure').addEventListener('click', showFailure);

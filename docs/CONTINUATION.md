@@ -92,3 +92,10 @@ ode --test: 40 passed. Ran reliability and booking CLIs. Runtime reports copied 
 - Regression coverage currently passes: ACK lifecycle and sender immutability; reverse-link ACK arrival transition; ACK cannot create explorer duplicate effect; premature and exact-boundary DATA/ACK/deadline/retry events; replay rejection; lost-ACK retry and duplicate suppression.
 - `node --check` on the four requested JS files passes; `node --test`: 48 passed. Both CLI demos executed successfully. Generated reports restored.
 - Next: final full diff review, commit on this feature branch, push `HEAD` to `origin` using `git push -u origin HEAD`, and verify remote branch/upstream. Do not merge or push directly to master.
+# Current continuation (Workbench V1 completion)
+
+- Branch: `feat/workbench-v1-completion`; starting checkpoint: `f6b58a24c12ec5fa8ff38f248552593d3450b58d`.
+- Implemented selected-run JSON/Markdown evidence export, validation, frontend buttons, export regression tests, and complete README. Reliability/engine source was not changed.
+- Verified: `node --test` 56/56; changed JS syntax checks; booking CLI; reliability CLI. Generated tracked reports restored.
+- Browser smoke test was attempted with the existing Brave window. It reported `ERR_CONNECTION_TIMED_OUT` for `127.0.0.1:4173`; browser interaction/download could not be verified. In-process HTTP tests do verify API responses and export payloads.
+- Exact next action after local commit: attempt `git push -u origin HEAD` if DNS/network is available, then verify upstream status. Do not add features or change engine architecture.
