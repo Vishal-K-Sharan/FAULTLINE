@@ -41,3 +41,9 @@ ode --test: 23 passed, 0 failed. Full CLI booking demonstration executed.
 - Added generic multi-group directed partition helper and tested five-replica 2/3 grouping plus link recovery.
 - 25 Node tests pass; booking CLI runs.
 - Not complete: no acknowledgement/retry protocol; crash policies/volatile queues and lifecycle hashing need further work; action enumeration must be used by scenarios/explorer callers explicitly; scheduler doesn't yet produce local operations concurrently with timers.
+
+## Explorer network integration
+- BFS/DFS now automatically combine scenario local transitions with network deadline, arrival and application-processing transitions from enabledNetworkActions.
+- Bounded integration test confirms explored counterexample path includes both arrival and processing after virtual time advancement.
+- Latest run: node --test 26 tests passed; booking CLI executed.
+- Acknowledgements, retry protocol, per-message attempt history, crashed-destination queue policies and recovery synchronization are still not implemented.
