@@ -34,3 +34,10 @@ Server authority preserves exclusive booking consistency but sacrifices confirma
 - 
 ode --test: 23 passed, 0 failed. Full CLI booking demonstration executed.
 - Remaining for full Milestone A: scheduler does not yet enumerate time-advance transitions automatically; crash-time network arrival is not separated from application processing; no explicit arrival/retry/ack protocol; pairwise partitions are retained rather than arbitrary groups.
+
+## Network scheduler and lifecycle increment (partial)
+- Added enabledNetworkActions: when no due message exists it jumps virtual time to the nearest delivery deadline; then it exposes separate arrive and process transitions.
+- Messages transition IN_TRANSIT -> QUEUED_FOR_PROCESSING -> removed on processing. Existing deliver remains as compatibility shorthand.
+- Added generic multi-group directed partition helper and tested five-replica 2/3 grouping plus link recovery.
+- 25 Node tests pass; booking CLI runs.
+- Not complete: no acknowledgement/retry protocol; crash policies/volatile queues and lifecycle hashing need further work; action enumeration must be used by scenarios/explorer callers explicitly; scheduler doesn't yet produce local operations concurrently with timers.
