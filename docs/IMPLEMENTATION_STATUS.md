@@ -80,3 +80,9 @@ ode apps/cli/src/reliability.js). Verified output shows processed operation, los
 - 
 ode --test: 31 passed. Booking CLI executed; random generated reports preserved outside repository and source-controlled snapshots restored.
 - Remaining: duplicate-ack and late-ack race coverage, retry cancellation under exact boundary order, lifecycle state validation and crash/recovery integration with standard message layer need further work.
+
+## Retry race hardening
+- Duplicate acknowledgements are idempotent. Acknowledgement arrival clears outstanding state and suppresses a retry-send transition that was already scheduled.
+- Added a regression test for late acknowledgement after timeout scheduling and duplicate acknowledgement replay.
+- node --test: 32 passed.
+- Reliability remains incomplete: the main actions helper does not yet enumerate recovery queue restoration robustly; network arrivals into reliable attempts are separate from the legacy state.messages system; persistent snapshots and full CLI scenarios are not complete.
