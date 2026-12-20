@@ -63,3 +63,6 @@ test('recovery synchronization reconciles recovered replica from durable peer sn
 
 
 test('recovery rejects divergent snapshots without policy',()=>{let s=sendReliable(createState(['a','b']),{id:'conflict',from:'a',to:'b',payload:1});s=step(s,{type:'write',replica:'b',value:2});s=step(s,{type:'snapshot',replica:'b'});s=step(s,{type:'crash',replica:'a'});s=step(s,{type:'restart',replica:'a'});const sync=reliableActions(s).find(a=>a.type==='reliable-recovery-sync'&&a.replica==='a'&&a.peer==='b');assert.throws(()=>step(s,{...sync,policy:'reject-divergent'}),/divergent snapshots/);s=step(s,{...sync,policy:'newer-version-wins'});assert.equal(s.replicas.a.value,2);});
+
+import {run as runWorkbench} from '../apps/web/server.js';
+test('workbench API model uses real defective and corrected booking engine runs',()=>{const defective=runWorkbench('defective');assert.equal(defective.violated,true);assert.ok(defective.statistics.statesExplored>0);assert.ok(defective.minimization.eventsRemoved>=0);assert.equal(bookingInvariant(replay(defective.initial,defective.minimized)),false);const fixed=runWorkbench('corrected');assert.equal(fixed.violated,false);assert.equal(bookingInvariant(fixed.state),true);});

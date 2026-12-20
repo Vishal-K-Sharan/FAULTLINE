@@ -135,3 +135,12 @@ ode --test: 40 passed; reliability and booking CLI demonstrations executed. Gene
 - Added divergence rejection and newer-version resolution tests. 
 ode --test: 41 passed. Both CLI demonstrations executed; generated reports preserved externally and tracked report fixtures restored.
 - Remaining: proper merge of per-replica pending operations, ACK/retry/dedupe state, crash during sync, full reliability demonstration matrix and remaining master roadmap.
+
+## Demonstrable local workbench (interim)
+- Added dependency-free native Node HTTP workbench at apps/web; backend calls the real booking explorer, investigation/minimizer, corrected booking strategy and replay APIs.
+- Screens include dashboard metrics, replica topology, invariant result, actual timeline, original/minimized counterexample, replay step/play/pause/reset and corrected scenario.
+- React/Vite not installed locally; no registry retries. Startup command: node apps/web/server.js then open http://127.0.0.1:4173. Package script: pnpm web.
+- Must verify browser/API controls before claiming acceptance; React migration remains pending.
+
+
+- Browser verification note: server printed its listen address, but in-app browser and shell HTTP probes timed out to loopback from this sandbox. The exported workbench run model was verified by automated integration tests; host-browser rendering remains unverified here.

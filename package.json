@@ -1,2 +1,2 @@
-{"name":"faultline","version":"0.1.0","private":true,"type":"module","scripts":{"test":"node --test","dev":"node apps/cli/src/main.js","demo:reliability":"node apps/cli/src/reliability.js"}}
+{"name":"faultline","version":"0.1.0","private":true,"type":"module","scripts":{"test":"node --test","dev":"node apps/cli/src/main.js","demo:reliability":"node apps/cli/src/reliability.js","web":"node apps/web/server.js"}}
 

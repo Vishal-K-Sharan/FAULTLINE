@@ -53,3 +53,10 @@ ode --test: 40 passed. Ran reliability and booking CLIs. Runtime reports copied 
 - Added durable snapshot version and explicit policies: reject-divergent default, source-wins, newer-version-wins. Explorer emits newer-version-wins transitions explicitly; pending queues are unioned.
 - Tests: 41 passed. Both CLIs ran; reports preserved externally and tracked fixtures restored.
 - Limitation: reliable registry is globally shared rather than replicated per-node, so sync doesn't merge per-replica ACK/retry/dedup metadata. Next integrate per-replica protocol state and model crash during synchronization, then reliability CLI matrix, then continue roadmap.
+
+## Visual MVP checkpoint
+- Added dependency-free Node HTTP UI in apps/web with dark responsive dashboard, topology, invariant/timeline, minimization, replay controls and corrected booking run, all backed by existing engine APIs.
+- Startup: node apps/web/server.js (or pnpm web), then http://127.0.0.1:4173.
+- node --test: 42 pass; node --check server.js and app.js pass; reliability and booking CLIs executed. Workbench model integration test verifies actual defective/minimized/replay and corrected results.
+- Live HTTP/browser probe timed out from this environment's sandbox even though server reported listening; host browser visual acceptance is not verified. React/Vite/React Flow unavailable locally and not installed.
+- Next: verify from host browser if possible, then improve reliability demo controls/HTTP integration, add platform docs/CI/benchmarks and continue master roadmap. Do not claim full visual acceptance until browser can load it.
