@@ -1,12 +1,100 @@
 import http from 'node:http';
-import {readFile} from 'node:fs/promises';
-import {fileURLToPath} from 'node:url';
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import {exploreBuggyBooking,correctedBooking,bookingInvariant} from '../../packages/examples/src/booking.js';
-import {investigateFailure} from '../../packages/engine/src/investigation.js';
-import {replay,step,hashState} from '../../packages/engine/src/engine.js';
-const root=path.join(path.dirname(fileURLToPath(import.meta.url)),'public');
-export function run(mode='defective'){if(mode==='corrected'){const state=correctedBooking();return{mode,violated:!bookingInvariant(state),state,events:state.history,statistics:{statesExplored:1,failures:0},initial:null,original:[],minimized:[]};}const{initial,result,property}=exploreBuggyBooking();const found=result.failures[0];if(!found)throw Error('booking invariant failure not found');const failure=investigateFailure({initial,schedule:found.path,invariantId:'booking-exclusive-equipment-timeslot',description:'confirmed_bookings(equipment, timeslot) <= 1',property});return{mode,violated:true,state:replay(initial,failure.schedule),events:failure.schedule,statistics:{statesExplored:result.statesExplored,failures:result.failures.length,termination:result.termination},initial,original:failure.schedule,minimized:failure.minimizedSchedule,minimization:failure.minimization,failure,fingerprint:hashState(replay(initial,failure.minimizedSchedule))};}
-const server=http.createServer(async(req,res)=>{try{const url=new URL(req.url,'http://localhost');if(url.pathname==='/api/run'){res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify(run(url.searchParams.get('mode')??'defective')));return;}if(url.pathname==='/api/replay'){const body=await new Promise((resolve,reject)=>{let x='';req.on('data',c=>x+=c);req.on('end',()=>resolve(JSON.parse(x||'{}')));req.on('error',reject);});const state=replay(body.initial,body.schedule.slice(0,body.index));res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify({state,index:body.index,fingerprint:hashState(state)}));return;}const file=url.pathname==='/'?'index.html':url.pathname.slice(1);const data=await readFile(path.join(root,file));const type=file.endsWith('.css')?'text/css':file.endsWith('.js')?'text/javascript':'text/html';res.writeHead(200,{'content-type':type});res.end(data);}catch(err){res.writeHead(500,{'content-type':'application/json'});res.end(JSON.stringify({error:err.message}));}});
-export function createWorkbenchServer(){return server;}
-const port=Number(process.env.PORT??4173);if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url))server.listen(port,'127.0.0.1',()=>console.log(`FAULTLINE workbench listening at http://127.0.0.1:${port}`));
+import { exploreBuggyBooking, correctedBooking, initialBookingState, bookingInvariant } from '../../packages/examples/src/booking.js';
+import { investigateFailure } from '../../packages/engine/src/investigation.js';
+import { replay, hashState, explore } from '../../packages/engine/src/engine.js';
+
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
+const history = [];
+let nextId = 1;
+const totals = { runs: 0, statesExplored: 0, failures: 0 };
+
+export function run(mode = 'defective') {
+  if (mode === 'corrected') {
+    const state = correctedBooking();
+    const initial = initialBookingState();
+    const result = explore({ initial, actions: current => { const event = state.history[current.history.length]; return event ? [event] : []; }, property: bookingInvariant, maxDepth: state.history.length, maxStates: state.history.length + 1 });
+    return { mode, violated: !bookingInvariant(state), state, events: state.history, statistics: { statesExplored: result.statesExplored, failures: result.failures.length, termination: result.termination }, initial, original: state.history, minimized: [] };
+  }
+  if (mode !== 'defective') throw new TypeError('mode must be defective or corrected');
+  const { initial, result, property } = exploreBuggyBooking();
+  const found = result.failures[0];
+  if (!found) throw new Error('booking invariant failure not found');
+  const failure = investigateFailure({ initial, schedule: found.path, invariantId: 'booking-exclusive-equipment-timeslot', description: 'confirmed_bookings(equipment, timeslot) <= 1', property });
+  return { mode, violated: true, state: replay(initial, failure.schedule), events: failure.schedule, statistics: { statesExplored: result.statesExplored, failures: result.failures.length, termination: result.termination }, initial, original: failure.schedule, minimized: failure.minimizedSchedule, minimization: failure.minimization, failure, fingerprint: hashState(replay(initial, failure.minimizedSchedule)) };
+}
+
+function json(res, status, value) {
+  const body = JSON.stringify(value);
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'content-length': Buffer.byteLength(body), 'cache-control': 'no-store' });
+  res.end(body);
+}
+
+async function readJson(req, limit = 2_000_000) {
+  let raw = '';
+  for await (const chunk of req) {
+    raw += chunk;
+    if (raw.length > limit) throw Object.assign(new Error('request body too large'), { status: 413 });
+  }
+  try { return JSON.parse(raw || '{}'); } catch { throw Object.assign(new Error('request body must be valid JSON'), { status: 400 }); }
+}
+
+export function createWorkbenchServer() {
+  return http.createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url, 'http://127.0.0.1');
+      if (req.method === 'GET' && url.pathname === '/api/health') return json(res, 200, { ready: true });
+      if (req.method === 'GET' && url.pathname === '/api/stats') return json(res, 200, { ...totals, recent: history.length });
+      if (req.method === 'GET' && url.pathname === '/api/results') return json(res, 200, { results: history.slice(-10).reverse().map(({ id, mode, violated, statistics, createdAt }) => ({ id, mode, violated, statistics, createdAt })) });
+      if (req.method === 'GET' && url.pathname.startsWith('/api/results/')) {
+        const result = history.find(x => x.id === url.pathname.slice('/api/results/'.length));
+        return result ? json(res, 200, result) : json(res, 404, { error: 'result not found' });
+      }
+      if (req.method === 'GET' && url.pathname === '/api/run') {
+        const mode = url.searchParams.get('mode') ?? 'defective';
+        if (!['defective', 'corrected'].includes(mode)) return json(res, 400, { error: 'mode must be defective or corrected' });
+        const result = { id: `run-${nextId++}`, createdAt: new Date().toISOString(), ...run(mode) };
+        history.push(result);
+        totals.runs++;
+        totals.statesExplored += result.statistics.statesExplored;
+        totals.failures += result.statistics.failures;
+        if (history.length > 20) history.shift();
+        return json(res, 200, result);
+      }
+      if (req.method === 'GET' && url.pathname.startsWith('/api/replicas/')) {
+        const result = history.find(x => x.id === url.pathname.slice('/api/replicas/'.length));
+        return result ? json(res, 200, { replicas: result.state.replicas, fingerprint: hashState(result.state) }) : json(res, 404, { error: 'result not found' });
+      }
+      if (req.method === 'GET' && url.pathname.startsWith('/api/failures/')) {
+        const result = history.find(x => x.id === url.pathname.slice('/api/failures/'.length));
+        return result ? json(res, 200, { failure: result.failure ?? null, original: result.original, minimized: result.minimized, minimization: result.minimization ?? null }) : json(res, 404, { error: 'result not found' });
+      }
+      if (req.method === 'POST' && url.pathname === '/api/replay') {
+        const body = await readJson(req);
+        if (!body.initial || typeof body.initial !== 'object' || !body.initial.replicas || typeof body.initial.replicas !== 'object' || Array.isArray(body.initial.replicas) || !Array.isArray(body.schedule) || body.schedule.length > 20000 || !Number.isSafeInteger(body.index) || body.index < 0 || body.index > body.schedule.length) return json(res, 400, { error: 'initial state, schedule (up to 20,000 events), and an in-range integer index are required' });
+        try {
+          const state = replay(body.initial, body.schedule.slice(0, body.index));
+          return json(res, 200, { state, index: body.index, fingerprint: hashState(state) });
+        } catch (error) { return json(res, 400, { error: `invalid replay: ${error.message}` }); }
+      }
+      if (req.method === 'GET') {
+        const assets = new Map([['/', ['index.html', 'text/html; charset=utf-8']], ['/index.html', ['index.html', 'text/html; charset=utf-8']], ['/app.js', ['app.js', 'text/javascript; charset=utf-8'],], ['/style.css', ['style.css', 'text/css; charset=utf-8']]]);
+        const asset = assets.get(url.pathname);
+        if (!asset) return json(res, 404, { error: 'route not found' });
+        const body = await readFile(path.join(root, asset[0]));
+        res.writeHead(200, { 'content-type': asset[1], 'content-length': body.length, 'cache-control': 'no-store' });
+        return res.end(body);
+      }
+      return json(res, 405, { error: 'method not allowed' });
+    } catch (error) {
+      if (!res.headersSent) json(res, error.status ?? 500, { error: error.message });
+      else res.destroy(error);
+    }
+  });
+}
+
+const port = Number(process.env.PORT ?? 4173);
+const server = createWorkbenchServer();
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) server.listen(port, '127.0.0.1', () => console.log(`FAULTLINE workbench listening at http://127.0.0.1:${port}`));

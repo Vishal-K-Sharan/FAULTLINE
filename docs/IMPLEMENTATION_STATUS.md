@@ -144,3 +144,12 @@ ode --test: 41 passed. Both CLI demonstrations executed; generated reports prese
 
 
 - Browser verification note: server printed its listen address, but in-app browser and shell HTTP probes timed out to loopback from this sandbox. The exported workbench run model was verified by automated integration tests; host-browser rendering remains unverified here.
+
+## Workbench interaction audit (latest)
+- Replaced the fake partition toggle with an explicit unavailable notice. The current workbench cannot inject a live partition; the defective booking execution itself contains recorded partition/heal events.
+- Wired dashboard navigation, actual engine runs for defective and corrected booking, new-run reset, recent execution loading, session statistics refresh, failure evidence loading, timeline event selection, replica-state inspection, original/minimized replay, play/pause, forward/back, scrub and reset.
+- Added `/api/stats`, `/api/results`, `/api/results/:id`, `/api/replicas/:id`, `/api/failures/:id`, validated `/api/run` modes and bounded/validated `/api/replay`. Static files are explicitly allowlisted; arbitrary filesystem paths are not served.
+- The corrected scenario is explored by the engine along its coordinator schedule; its displayed state/failure counts come from the resulting engine exploration. No fixed UI statistics or success events are injected.
+- Added workbench route integration coverage, including actual defective violation and minimized replay, corrected replay and invariant pass, failure/replica retrieval, static route isolation and malformed-request rejection. UI target/wiring test covers every fixed control. Latest `node --test`: 45 passed.
+- `node apps/cli/src/main.js` and `node apps/cli/src/reliability.js` both executed successfully. The booking CLI regenerated random-ID report fixtures; those generated changes are not part of this UI milestone.
+- Browser automation could not connect to `127.0.0.1:4173` from the agent browser (connection refused then timeout); a PowerShell host loopback probe also timed out. The same HTTP server routes pass in-process `fetch` integration tests. Browser visual/control acceptance is therefore not claimed. Startup remains `node apps/web/server.js`; partition injection and cancellation are unavailable and are identified as such.
