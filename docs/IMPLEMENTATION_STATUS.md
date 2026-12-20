@@ -111,3 +111,7 @@ ode --test: 35 passed. Booking CLI ran and generated report snapshots were prese
 - Reliable action enumeration now suppresses timeout/retry actions for acknowledged or expired messages and does not offer processing while receiver is crashed.
 - node --test: 36 passed. Reliability and booking CLIs executed; generated booking report IDs/fingerprints preserved externally, tracked fixtures restored.
 - Remaining: message architecture still has a distinct reliability overlay; full reliability CLI scenario matrix and DFS equivalence test remain; recovery synchronization and product milestones beyond reliability are not complete.
+
+## Property classification foundation
+- Added explicit safety, consistency and bounded-liveness property descriptors with evidence. Bounded liveness requires declared assumptions and a bound; it does not claim unbounded proof.
+- node --test: 38 passed. Reliability and booking CLI runs passed in preceding verified milestone.

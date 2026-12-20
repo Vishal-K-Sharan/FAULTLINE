@@ -32,3 +32,7 @@ Next concrete work: implement reliable-network crash recovery policies as explic
 - Fixed stale timeout enumeration to require outstanding registry entry; blocked reliable processing while destination is crashed.
 - Tests: node --test 36 passed. Both CLIs executed; report outputs preserved externally and tracked fixtures restored.
 - Next: unify reliable attempts and legacy state.messages, complete all crash/durable queue recovery transition tests and reliability CLI scenario matrix. Then continue invariant/model-checking, adapters, TypeScript/UI, benchmark/release roadmap.
+
+## Model checking follow-on
+- Added property metadata helpers for safety/consistency and explicit bounded-liveness checks with assumptions and bound reporting. 38 tests pass.
+- Next after reliability integration: connect property descriptors into explorer failure records; then validate conservative POR against unreduced BFS/DFS, add benchmark harness, and proceed to adapters/UI only when dependency access permits.
