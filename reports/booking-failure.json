@@ -1,7 +1,7 @@
 {
   "format": "faultline-failure-v1",
   "failure": {
-    "id": "66af98bc-f2f3-42e1-ba27-50036600c35c",
+    "id": "53bd24f2-2a10-4fae-b90a-ceda54583fd3",
     "invariant": {
       "id": "booking-exclusive-equipment-timeslot",
       "description": "confirmed_bookings(equipment, timeslot) <= 1"
@@ -48,7 +48,45 @@
         "maxLatency": 0,
         "lossProbability": 0,
         "seed": 1,
-        "randomState": 1
+        "randomState": 1,
+        "links": {
+          "client-a>client-b": {
+            "enabled": true,
+            "minLatency": 0,
+            "maxLatency": 0,
+            "lossProbability": 0
+          },
+          "client-a>coordinator": {
+            "enabled": true,
+            "minLatency": 0,
+            "maxLatency": 0,
+            "lossProbability": 0
+          },
+          "client-b>client-a": {
+            "enabled": true,
+            "minLatency": 0,
+            "maxLatency": 0,
+            "lossProbability": 0
+          },
+          "client-b>coordinator": {
+            "enabled": true,
+            "minLatency": 0,
+            "maxLatency": 0,
+            "lossProbability": 0
+          },
+          "coordinator>client-a": {
+            "enabled": true,
+            "minLatency": 0,
+            "maxLatency": 0,
+            "lossProbability": 0
+          },
+          "coordinator>client-b": {
+            "enabled": true,
+            "minLatency": 0,
+            "maxLatency": 0,
+            "lossProbability": 0
+          }
+        }
       },
       "clock": 0,
       "history": []
@@ -113,9 +151,9 @@
     "seed": null,
     "firstViolationEventIndex": 4,
     "fingerprints": {
-      "initial": "872c6ac11b9160241867df6622cb377ad13e36dd18598b30582693b450db3ebd",
-      "originalFailure": "a13f25472e5c64149a4633b7b2cd55617bde2b3b23a915d2ce0585cdf4e38441",
-      "minimizedFailure": "45c0a252077f153f2158b32ae300fd89287190a7944999535b4aca75bb6293bf"
+      "initial": "3194bba4af18401a841cbc1e73aa7d204437944ab0b93c302bc1dc77304e947e",
+      "originalFailure": "65a1b3500513fe3d88f15bd69c269f801565f0ee53cd53181a16d99b1ab2f60c",
+      "minimizedFailure": "36f3a5ec730c689ad1c21c74d06167db434bc687b09cf6cb51efc11071fa8180"
     },
     "minimization": {
       "schedule": [

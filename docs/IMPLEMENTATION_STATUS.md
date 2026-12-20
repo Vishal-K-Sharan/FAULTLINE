@@ -26,3 +26,11 @@ Server authority preserves exclusive booking consistency but sacrifices confirma
 - Delivery is rejected until the message timestamp is eligible. Ties retain message IDs/queue order; explicit message-index deliveries allow alternate eligible order exploration.
 - Tests cover minimum latency, virtual clock boundaries, reproducible simultaneous arrivals and explorer delivery order. Full randomized loss policy and connectivity topology remain incomplete; loss currently uses explicit drop events, and partitions are pairwise blocks.
 - Latest verification: node --test 21 passed; node apps/cli/src/main.js executed.
+
+## Directed virtual network update
+- Network links are directed and configurable with enabled state, latency bounds and loss probability; default topology is fully connected.
+- Seeded per-send draws select integer latency and loss; network loss/unreachable outcomes are recorded in state history. Link settings and PRNG state participate in canonical hashes.
+- setLink supports link disable/recovery and per-link configuration. Existing explicit drop/duplicate and pairwise partitions remain.
+- 
+ode --test: 23 passed, 0 failed. Full CLI booking demonstration executed.
+- Remaining for full Milestone A: scheduler does not yet enumerate time-advance transitions automatically; crash-time network arrival is not separated from application processing; no explicit arrival/retry/ack protocol; pairwise partitions are retained rather than arbitrary groups.
