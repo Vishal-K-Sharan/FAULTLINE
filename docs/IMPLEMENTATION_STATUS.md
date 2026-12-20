@@ -58,3 +58,9 @@ ode --test: 26 passed, 0 failed. Existing regenerated report changes were only r
 - Explorer now enumerates reliability timeouts, arrivals and processing when reliable state is present. Relevant state is included in canonical fingerprints.
 - Regression coverage currently verifies processing and attempt identity basics. This is not a complete ACK protocol: ACK attempts/arrival, retry timing correctness, loss injection, crash queue policies, and recovery remain incomplete and must not be claimed.
 - node --test: 27 passed.
+
+## Acknowledgement transport increment (in progress)
+- Added separate acknowledgement records with their own virtual arrival time and status. Successful processing creates an acknowledgement; acknowledgement arrival marks the original logical message acknowledged and removes it from outstanding state.
+- Lost acknowledgements leave the logical message outstanding; timeout retries append a new attempt while preserving the logical message ID. Receiver message-ID deduplication prevents duplicate effects when configured.
+- Tests cover successful ack delivery and lost-ack retry. node --test: 29 passed; CLI booking demonstration executed.
+- Still incomplete: ack delivery does not yet use configured network links/latency/loss RNG (only explicit ackLoss and ackLatency); retry deadline/backoff semantics need broader edge tests; crash queue policies/recovery and CLI reliability demos remain outstanding.
