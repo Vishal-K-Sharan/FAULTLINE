@@ -26,3 +26,9 @@ Next concrete work: implement reliable-network crash recovery policies as explic
 - Added explicit durable snapshot event, crash/restart restoration, and test proving unsnapshotted writes are lost.
 - Reliability CLI executes successful ACK and durable recovery in addition to retry exhaustion/lost ACK. node --test: 35 pass; booking CLI executed and generated report files restored after preserving external copies.
 - Next: unify reliable and legacy messages, then reliability counterexample integration and exhaustive CLI scenario coverage. Master roadmap remains beyond this point.
+
+## Reliability explorer checkpoint
+- Added replayable reliable-send event, with BFS discovery of duplicate processing and integrated investigateFailure minimization/replay test.
+- Fixed stale timeout enumeration to require outstanding registry entry; blocked reliable processing while destination is crashed.
+- Tests: node --test 36 passed. Both CLIs executed; report outputs preserved externally and tracked fixtures restored.
+- Next: unify reliable attempts and legacy state.messages, complete all crash/durable queue recovery transition tests and reliability CLI scenario matrix. Then continue invariant/model-checking, adapters, TypeScript/UI, benchmark/release roadmap.

@@ -105,3 +105,9 @@ ode --test: 31 passed. Booking CLI executed; random generated reports preserved 
 - 
 ode --test: 35 passed. Booking CLI ran and generated report snapshots were preserved externally then restored (random IDs/fingerprints only).
 - Remaining: unified reliable/legacy lifecycle, full reliability counterexample pipeline, broad crash/retry schedule exploration and full roadmap remain incomplete.
+
+## Reliability failure explorer integration
+- reliable-send is now a replayable engine event, allowing BFS to discover duplicate application effects from retry schedules; regression test captures, minimizes and replays the invariant failure.
+- Reliable action enumeration now suppresses timeout/retry actions for acknowledged or expired messages and does not offer processing while receiver is crashed.
+- node --test: 36 passed. Reliability and booking CLIs executed; generated booking report IDs/fingerprints preserved externally, tracked fixtures restored.
+- Remaining: message architecture still has a distinct reliability overlay; full reliability CLI scenario matrix and DFS equivalence test remain; recovery synchronization and product milestones beyond reliability are not complete.
