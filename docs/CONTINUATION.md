@@ -48,3 +48,8 @@ Next concrete work: implement reliable-network crash recovery policies as explic
 - Verified 
 ode --test: 40 passed. Ran reliability and booking CLIs. Runtime reports copied externally and tracked snapshots restored.
 - Next: sync pending queues/outstanding ACK/dedupe records safely; implement scenario-driven reliability CLI (crash before/after arrival, late ack, duplicate ack); wire failure export for reliability. Continue full mission after.
+
+## Recovery conflict policy checkpoint
+- Added durable snapshot version and explicit policies: reject-divergent default, source-wins, newer-version-wins. Explorer emits newer-version-wins transitions explicitly; pending queues are unioned.
+- Tests: 41 passed. Both CLIs ran; reports preserved externally and tracked fixtures restored.
+- Limitation: reliable registry is globally shared rather than replicated per-node, so sync doesn't merge per-replica ACK/retry/dedup metadata. Next integrate per-replica protocol state and model crash during synchronization, then reliability CLI matrix, then continue roadmap.

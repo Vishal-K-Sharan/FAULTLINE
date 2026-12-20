@@ -128,3 +128,10 @@ ode --test: 35 passed. Booking CLI ran and generated report snapshots were prese
 - 
 ode --test: 40 passed; reliability and booking CLI demonstrations executed. Generated booking reports preserved externally and tracked snapshots restored.
 - Still incomplete: sync is a simplified single-peer snapshot copy, does not merge pending/outstanding/dedupe metadata, CLI demonstrations do not yet cover full scenario matrix, and adapters/TypeScript/workbench/benchmarks/release tasks remain.
+
+## Explicit recovery conflict policies
+- Durable snapshots carry localClock versions. Recovery sync defaults to rejecting divergent snapshots; callers/explorer must select source-wins or newer-version-wins explicitly.
+- Sync unions durable/in/out queues and records selected policy. Reliable state, outstanding and attempts remain globally shared in the simulation state; this is not a replicated metadata protocol.
+- Added divergence rejection and newer-version resolution tests. 
+ode --test: 41 passed. Both CLI demonstrations executed; generated reports preserved externally and tracked report fixtures restored.
+- Remaining: proper merge of per-replica pending operations, ACK/retry/dedupe state, crash during sync, full reliability demonstration matrix and remaining master roadmap.
