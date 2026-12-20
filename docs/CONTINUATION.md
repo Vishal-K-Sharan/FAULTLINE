@@ -1,5 +1,21 @@
 # Continuation
 
+## Reliability follow-up checkpoint (post-03316f1)
+- Fixed recovery action generation so known metadata conflicts expose only explicit non-rejecting policy choices; regression runs the actual explorer with generated sync actions and verifies it completes.
+- Durable DATA inbox IDs are removed from active and durable state after processing. Added crash/restart check proving no stale inbox is restored.
+- DATA packet outcome/lifecycle are synchronized for arrival, queue, reject, restore, and process transitions.
+- Verification: `node --check` passed for the changed engine and test files. `node --test`: 54 passed, 0 failed. Both CLI demonstrations executed successfully; report fixtures were restored. Next: final diff check, commit and push to this feature branch.
+
+## Per-replica reliability architecture — committed checkpoint
+- Starting checkpoint is merge commit `ac3affca0d864bb2e1972ee8274634c52118b0e7` on `feat/per-replica-reliability-state`; repository was clean before implementation.
+- Replaced shared reliable registry with replica-owned sender outbound state and receiver inbox/dedup/processing/ACK state. Reliable DATA/ACK are packets in the network queue. Receiver processing reads only DATA packet fields and receiver-local state; ACK receipt changes only its sender's local outbound record.
+- Added persistence-aware crash restore, explicit durable inbox restoration, volatile queue loss, ACK queueing through sender restart, retry clocks, and network partition-aware transmission. Recovery sync explicitly resolves conflicting dedup records using reject/prefer-peer/prefer-target.
+- Added deterministic regression coverage for crashes before ACK, processing before receiver crash, retry after processing, duplicate DATA after restart, ACK after sender restart, volatile/durable dedup, conflicting recovery metadata, partitions and concurrent senders. Added bounded explorer evidence for duplicate effects when dedup is disabled and BFS/DFS integration coverage.
+- Final verification: `node --check` passed on `reliability.js`, `engine.js`, the reliability CLI, and both engine test files. `node --test`: 53 passed, 0 failed. `node apps/cli/src/main.js` and `node apps/cli/src/reliability.js` both executed successfully; generated booking report fixtures were restored.
+- Implementation commit: `03316f1551028507981442999e3f95fdcd6ae0d2` (`feat(engine): move reliability state into replicas`). Working tree was clean after commit.
+- Push was attempted with `git push -u origin HEAD` and failed: `Could not resolve host: github.com`. The local commit is preserved. Exact next action: retry pushing this branch when GitHub DNS/network access works, then verify the upstream. Do not push to master.
+- Limitations to disclose: bounded deterministic model; no exactly-once claim; synchronization currently transfers dedup witnesses, not peer outbound retries or consensus application state. External GitHub DNS previously failed, so verify before push.
+
 Current verified checkpoint: 7ccfb54 plus uncommitted network.js trailing blank line (preserved from before this session).
 
 Latest work: duplicate acknowledgements are now idempotent; acknowledgement arrival clears outstanding state and disables a scheduled retry. Added a late-ack/retry cancellation regression test.

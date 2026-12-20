@@ -1,13 +1,60 @@
-import {createState,step} from '../../../packages/engine/src/engine.js';
-import {sendReliable,reliableActions} from '../../../packages/engine/src/reliability.js';
-let s=sendReliable(createState(['sender','receiver'],null,{minLatency:1,maxLatency:1}),{id:'cli-op',from:'sender',to:'receiver',payload:1,ackTimeout:3,maxRetries:1,dedup:'message',ackLoss:true});
-console.log('Reliable delivery example (engine state):');console.log('Initial attempt:',JSON.stringify(s.reliable.attempts[0]));
-s=step(s,{type:'tick',amount:1});s=step(s,reliableActions(s).find(a=>a.type==='reliable-arrive'));s=step(s,reliableActions(s).find(a=>a.type==='reliable-process'));
-console.log('Receiver after processing:',s.replicas.receiver.value,'ack outcome:',s.reliable.acks[0].status);
-s=step(s,{type:'tick',amount:2});s=step(s,reliableActions(s).find(a=>a.type==='reliable-timeout'));console.log('Retry scheduled:',s.reliable.messages['cli-op'].status,'at',s.reliable.messages['cli-op'].retryAt);
-s=step(s,{type:'tick',amount:1});s=step(s,reliableActions(s).find(a=>a.type==='reliable-retry-send'));console.log('Attempts:',JSON.stringify(s.reliable.attempts.map(a=>({id:a.attemptId,logical:a.messageId,outcome:a.outcome}))));
+import { createState, step } from '../../../packages/engine/src/engine.js';
+import { sendReliable, reliableActions } from '../../../packages/engine/src/reliability.js';
 
-let exhausted=sendReliable(createState(['sender','receiver'],null,{lossProbability:1}),{id:'exhaust',from:'sender',to:'receiver',payload:1,maxRetries:1,initialDelay:1,ackTimeout:1});for(let n=0;n<8&&exhausted.reliable.messages.exhaust.status!=='EXPIRED';n++){const actions=reliableActions(exhausted);if(actions.some(a=>a.type==='reliable-timeout'))exhausted=step(exhausted,actions.find(a=>a.type==='reliable-timeout'));else if(actions.some(a=>a.type==='reliable-retry-send'))exhausted=step(exhausted,actions.find(a=>a.type==='reliable-retry-send'));else if(actions.some(a=>a.type==='tick'))exhausted=step(exhausted,actions.find(a=>a.type==='tick'));else break;}console.log('Retry exhaustion:',exhausted.reliable.messages.exhaust.status,'attempts:',exhausted.reliable.attempts.length);
+const logicalKey = (from, id) => JSON.stringify([from, id]);
+const outbound = (state, from, id) => state.replicas[from].protocol.outbound[logicalKey(from, id)];
+const advanceTo = (state, time) => state.clock < time ? step(state, { type: 'tick', amount: time - state.clock }) : state;
+const arriveData = (state, packet) => {
+  state = advanceTo(state, packet.arrivalAt);
+  return step(state, { type: 'reliable-arrive', attemptId: packet.attemptId });
+};
+const processData = (state, packet) => step(state, { type: 'reliable-process', attemptId: packet.attemptId });
+const dataPackets = state => state.messages.filter(packet => packet.protocol === 'reliable' && packet.kind === 'DATA');
 
-let ok=sendReliable(createState(['x','y'],null,{minLatency:1,maxLatency:1}),{id:'ok',from:'x',to:'y',payload:4,ackTimeout:4});ok=step(ok,{type:'tick',amount:1});ok=step(ok,reliableActions(ok).find(a=>a.type==='reliable-arrive'));ok=step(ok,reliableActions(ok).find(a=>a.type==='reliable-process'));const ack=ok.reliable.acks[0];ok=step(ok,{type:'tick',amount:ack.arrivalAt-ok.clock});ok=step(ok,reliableActions(ok).find(a=>a.type==='reliable-ack-arrive'));console.log('Successful acknowledgement:',ok.reliable.messages.ok.status,'receiver effect:',ok.replicas.y.value);
-let recovery=sendReliable(createState(['x','y']),{id:'durable-cli',from:'x',to:'y',payload:2,unavailablePolicy:'durable'});recovery=step(recovery,{type:'crash',replica:'y'});recovery=step(recovery,{type:'tick',amount:1});recovery=step(recovery,reliableActions(recovery).find(a=>a.type==='reliable-arrive'));recovery=step(recovery,{type:'restart',replica:'y'});recovery=step(recovery,reliableActions(recovery).find(a=>a.type==='reliable-process'));console.log('Durable recovery:',recovery.replicas.y.lifecycle,'processed value:',recovery.replicas.y.value);
+let state = sendReliable(createState(['sender', 'receiver'], null, { minLatency: 1, maxLatency: 1 }), {
+  id: 'cli-op', from: 'sender', to: 'receiver', payload: 1, ackTimeout: 3, maxRetries: 1, ackLoss: true
+});
+console.log('Per-replica reliability demonstration:');
+console.log('Sender-owned record:', JSON.stringify(outbound(state, 'sender', 'cli-op')));
+const first = dataPackets(state)[0]; state = arriveData(state, first); state = processData(state, first);
+console.log('Receiver processed:', state.replicas.receiver.value, 'dedup owner:', state.replicas.receiver.id,
+  'ACK is a network packet:', state.messages.some(packet => packet.kind === 'ACK'));
+state = advanceTo(state, outbound(state, 'sender', 'cli-op').deadline);
+state = step(state, { type: 'reliable-timeout', replica: 'sender', logicalKey: logicalKey('sender', 'cli-op') });
+console.log('Retry scheduled at virtual time:', outbound(state, 'sender', 'cli-op').retryAt);
+state = advanceTo(state, outbound(state, 'sender', 'cli-op').retryAt);
+state = step(state, reliableActions(state).find(action => action.type === 'reliable-retry-send'));
+const retry = dataPackets(state).find(packet => packet.attemptId !== first.attemptId);
+state = arriveData(state, retry); state = processData(state, retry);
+console.log('After retransmission: delivery attempts =', dataPackets(state).length,
+  'receiver processing records =', state.replicas.receiver.protocol.processingHistory.length,
+  'duplicate suppressed =', state.replicas.receiver.protocol.processingHistory.at(-1).duplicate,
+  'application value =', state.replicas.receiver.value);
+
+let recovery = sendReliable(createState(['sender', 'receiver']), {
+  id: 'durable-cli', from: 'sender', to: 'receiver', payload: 2, unavailablePolicy: 'durable'
+});
+recovery = step(recovery, { type: 'crash', replica: 'receiver' });
+recovery = arriveData(recovery, dataPackets(recovery)[0]);
+recovery = step(recovery, { type: 'restart', replica: 'receiver' });
+recovery = step(recovery, reliableActions(recovery).find(action => action.type === 'reliable-restore-inbox'));
+recovery = step(recovery, reliableActions(recovery).find(action => action.type === 'reliable-process'));
+console.log('Durable inbox recovery:', recovery.replicas.receiver.lifecycle,
+  'processed value =', recovery.replicas.receiver.value,
+  'durable processed records =', Object.keys(recovery.replicas.receiver.protocol.durable.processed).length);
+
+let exhausted = sendReliable(createState(['sender', 'receiver'], null, { lossProbability: 1 }), {
+  id: 'exhaust', from: 'sender', to: 'receiver', payload: 1, maxRetries: 1, initialDelay: 1, ackTimeout: 1
+});
+for (let count = 0; count < 8 && outbound(exhausted, 'sender', 'exhaust').status !== 'EXPIRED'; count++) {
+  const next = reliableActions(exhausted);
+  const timeout = next.find(action => action.type === 'reliable-timeout');
+  const retrySend = next.find(action => action.type === 'reliable-retry-send');
+  const tick = next.find(action => action.type === 'tick');
+  if (timeout) exhausted = step(exhausted, timeout);
+  else if (retrySend) exhausted = step(exhausted, retrySend);
+  else if (tick) exhausted = step(exhausted, tick);
+  else break;
+}
+console.log('Retry exhaustion:', outbound(exhausted, 'sender', 'exhaust').status,
+  'delivery attempt packets =', dataPackets(exhausted).length);

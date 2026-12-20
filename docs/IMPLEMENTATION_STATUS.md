@@ -1,5 +1,24 @@
 # Implementation status
 
+## Reliability follow-up correctness fixes
+- Recovery action enumeration inspects receiver dedup metadata and emits `reject-conflicts` only when no conflict exists; conflicting peers produce explicit `prefer-peer` and `prefer-target` alternatives. Explorer-generated recovery schedules therefore do not throw on the default rejecting policy.
+- Processing a durable inbox packet removes its ID from active and durable inbox lists. A crash/restart after processing does not restore stale queue entries.
+- DATA packet `lifecycle` is updated alongside `outcome` during arrival, unavailable durable/volatile queueing, rejection, durable restoration and processing.
+- Regression tests exercise conflict handling through `explore()` actions, inbox cleanup across a subsequent crash/restart, and lifecycle/outcome agreement.
+- Verification: `node --test` 54 passed; both CLIs and syntax checks passed.
+
+## Per-replica reliability architecture (current feature branch)
+- Removed the global `state.reliable.messages/attempts/acks/processed/outstanding` registry. Reliable packets are in the existing network packet collection `state.messages`; protocol state is owned by each `state.replicas[id].protocol`.
+- Sender ownership: `protocol.outbound` stores logical records, retry count/backoff, deadlines, acknowledgement state, attempt IDs, and the sender's durable outbound copy. Timeout and retry transitions resolve the record only from the named sender replica.
+- Receiver ownership: `protocol.inbox`, `processed`, `processingHistory`, `pendingAcks`, and matching durable copies. DATA arrival adds a receiver-local inbox entry. Processing consumes that entry, applies a configured effect, writes a receiver-owned dedup witness, and creates an ACK network packet.
+- Packets carry the fields needed by the receiver after transit. Receiver processing does not inspect sender-local retry/ack state. ACK arrival only updates the addressed sender's local outbound record; ACK packets cannot enter the application-processing transition.
+- DATA/ACK packets use unique sender-scoped logical keys and attempt IDs. ACKs use the actual directed reverse link with configured latency/loss. Partitioned or disabled directed pairs lose newly transmitted packets; retries still follow virtual deadlines and use the current topology.
+- Crash/restart restores durable outbound state, inbox entries, processing records and pending ACK metadata, and the durable application snapshot. Volatile metadata is discarded. A DATA packet arriving while a destination is crashed follows its configured `unavailablePolicy` (`durable`, `volatile`, or drop); volatile queued packets are marked lost on the subsequent crash/restart boundary. ACK packets arriving while the sender is down queue durably by default and are consumed after restart.
+- Reliability state is included in canonical state fingerprints. BFS/DFS use explicit local timeout, retry, arrival, process, ACK and recovery-sync transitions. Recovery sync is opt-in as a transition; current policies are `reject-conflicts`, `prefer-peer`, and `prefer-target` for receiver dedup records.
+- Semantics: retries provide at-least-once delivery attempts; receiver dedup can provide at-most-once processing while its record persists; durable application effects plus durable dedup are written together in this model; idempotent application behavior is separate. This is not a claim of exactly-once delivery.
+- Regression coverage includes the ten requested crash/retry/duplicate/recovery/partition/multi-sender scenarios, ACK and time-boundary behavior, canonical hashing, replay, BFS/DFS, retry exhaustion and disabled dedup producing a real explored duplicate effect. `node --test`: 53 passed. `node --check` and both booking/reliability CLIs are run for this milestone.
+- Limits: this is a deterministic bounded simulator, not a production transport. Recovery synchronization currently merges receiver dedup witnesses only; it does not replicate peer sender retry state or guarantee consensus over conflicting application snapshots. Reliable packet records remain globally visible to the simulator for exploration, but replicas do not query that collection to decide protocol transitions.
+
 ## Implemented and verified
 - Native Node.js ESM engine: validated deterministic events, isolated replica records, virtual clock, queued messages, delivery/drop/duplication, partitions/heal, crash/restart.
 - Canonical state serialization and SHA-256 fingerprints; BFS/DFS exploration with deduplication, bounded depth/state counts, and paths.
