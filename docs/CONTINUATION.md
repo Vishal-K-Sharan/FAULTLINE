@@ -7,3 +7,10 @@ Latest work: duplicate acknowledgements are now idempotent; acknowledgement arri
 Verification: `node --test` passed 32 tests.
 
 Next concrete work: implement reliable-network crash recovery policies as explicit scheduler transitions; add BFS/DFS integration test for late ack versus timeout and durable/volatile queue outcomes; make the reliability CLI run successful ACK, retry exhaustion, crash/recovery demonstrations; run full CLIs and reports, then commit only changed files excluding the pre-existing network.js whitespace diff unless intentionally reviewed.
+
+## Latest continuation (after db6ed51)
+- Added replica lifecycle fields and canonical fingerprint coverage for lifecycle and durable/volatile queues.
+- Reliable attempts use network links; retry-send is deferred to virtual retryAt; duplicate ACKs are idempotent; recovery can process durable queued messages after restart.
+- Reliability CLI now includes retry exhaustion. Tests: node --test 33 passed. Both reliability and booking CLIs executed; generated booking reports saved externally and tracked fixtures restored.
+- Known gaps: network.js pre-existing trailing blank line remains uncommitted. Reliability layer remains an overlay, not fully unified with legacy messages. Recovery sync, ACK retry/duplicate scenario coverage, failure minimization for reliability, complete CLI modes and the broader MVP roadmap remain.
+- Next: add explicit late-ack schedule tests through BFS and durable/volatile crash transition exploration, then refactor reliability attempts into shared network message queue.

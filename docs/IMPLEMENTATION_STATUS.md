@@ -86,3 +86,10 @@ ode --test: 31 passed. Booking CLI executed; random generated reports preserved 
 - Added a regression test for late acknowledgement after timeout scheduling and duplicate acknowledgement replay.
 - node --test: 32 passed.
 - Reliability remains incomplete: the main actions helper does not yet enumerate recovery queue restoration robustly; network arrivals into reliable attempts are separate from the legacy state.messages system; persistent snapshots and full CLI scenarios are not complete.
+
+## Recovery integration increment (partial)
+- Replica snapshots now retain lifecycle, durable/volatile queues and durable state; crash clears volatile queues, restart changes lifecycle, and durable reliable attempts become processable after recovery.
+- Reliability explorer exposes crash/restart transitions alongside network and retry actions.
+- CLI reliability demonstration now reports retry exhaustion; booking CLI still executes the counterexample pipeline.
+- Verified node --test: 33 passed. Both CLI scripts executed.
+- Not complete: recovery synchronization is not a protocol, volatile/durable queues are only represented for reliability attempts, and shared standard/reliable message pipeline and reliability failure minimization remain incomplete.
