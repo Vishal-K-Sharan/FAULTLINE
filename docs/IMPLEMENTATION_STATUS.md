@@ -64,3 +64,9 @@ ode --test: 26 passed, 0 failed. Existing regenerated report changes were only r
 - Lost acknowledgements leave the logical message outstanding; timeout retries append a new attempt while preserving the logical message ID. Receiver message-ID deduplication prevents duplicate effects when configured.
 - Tests cover successful ack delivery and lost-ack retry. node --test: 29 passed; CLI booking demonstration executed.
 - Still incomplete: ack delivery does not yet use configured network links/latency/loss RNG (only explicit ackLoss and ackLatency); retry deadline/backoff semantics need broader edge tests; crash queue policies/recovery and CLI reliability demos remain outstanding.
+
+## Reliable network integration increment
+- Reliable DATA and ACK attempts now consult the directed link, latency range and seeded PRNG; link loss/unavailability is retained in each attempt outcome. Acknowledgements use separate attempt records and virtual arrival deadlines.
+- Receiver processing is blocked while replica is offline; configured drop/volatile/durable policy is applied on arrival in the reliable layer.
+- Tests verify successful acknowledgement, lost acknowledgement retry, stable logical ID and actual configured link loss. Full suite: 30 passing. Booking CLI executed; generated random-ID report copies preserved outside repository and tracked snapshots restored.
+- Remaining: retry attempt action currently needs stricter prevention of retransmitting LOST attempts and ack duplication, durable/volatile recovery is not fully wired to replica restart, and several requested CLI demos remain unimplemented.
